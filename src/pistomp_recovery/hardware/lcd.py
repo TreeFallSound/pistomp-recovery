@@ -66,11 +66,7 @@ class LcdSpi:
 
     @staticmethod
     def is_v2() -> bool:
-        """True if the device is pi-Stomp Core (v2, Pi 3/4).
-
-        v3 (Pi 5) returns False so the aggressive reset/clear path can be
-        skipped on hardware that doesn't need it.
-        """
+        """True if the device is pi-Stomp Core (v2, Pi 3/4)."""
         return is_v2()
 
     def init(self) -> None:
@@ -85,15 +81,9 @@ class LcdSpi:
         spi = board.SPI()  # type: ignore[union-attr]
         self._cs_pin = digitalio.DigitalInOut(board.CE0)  # type: ignore[union-attr]
         self._dc_pin = digitalio.DigitalInOut(board.D6)  # type: ignore[union-attr]
-        rst_pin = digitalio.DigitalInOut(board.D5)  # type: ignore[union-attr]
-
-        # v2 (pi-Stomp Core, Pi 3/4) needs a hardware reset + clear on every
-        # process start: the ILI9341 panel stays in an undefined (white) state
-        # if a prior process crashed mid-init, and skipping the reset leaves
-        # it stuck. v3 (Pi 5) is unaffected, so skip the reset there to preserve
-        # the lcd-splash image during the handoff.
-        needs_reset = self.is_v2()
-        rst = None if (self.has_system_splash and not needs_reset) else rst_pin  # type: ignore[assignment]
+        # Adopt the panel lcd-splash painted; reset only one nobody has initialised.
+        needs_reset = not self.has_system_splash
+        rst = digitalio.DigitalInOut(board.D5) if needs_reset else None  # type: ignore[union-attr]
 
         self._disp = ili9341.ILI9341(  # type: ignore[union-attr]
             spi,
@@ -106,7 +96,7 @@ class LcdSpi:
         # Bypass Adafruit's six-lock-per-block write with a single-lock/CS path.
         self._disp._block = self._block_fast  # type: ignore[union-attr]
 
-        if not self.has_system_splash or needs_reset:
+        if needs_reset:
             self.clear()  # full-panel black while still in Adafruit's portrait MADCTL
             self._create_stamp()
 

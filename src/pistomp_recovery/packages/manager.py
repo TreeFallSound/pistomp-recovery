@@ -447,9 +447,12 @@ class AptManager:
             return False
 
         # Point apt at a throwaway SourceParts dir holding only the pistomp
-        # channel lists (stable + testing when present). This keeps the update
-        # scoped to the pi-gen-pistomp repo — no slow Debian/raspi mirror hits —
-        # while still refreshing trixie-testing on opted-in devices.
+        # channel lists, so the update skips the slow Debian/raspi mirrors.
+        # List-Cleanup=0 is what keeps their indexes: by default apt deletes
+        # every index of a source not in this run, leaving apt unable to
+        # resolve any Debian dependency until a full update. The cost is that
+        # a pistomp list removed by hand keeps its suite's index until then;
+        # change_apt_channel runs a full update for exactly that reason.
         parts_dir = tempfile.mkdtemp(prefix="pistomp-apt-src-")
         try:
             for src in source_files:
@@ -464,6 +467,8 @@ class AptManager:
                     "Dir::Etc::sourcelist=/dev/null",
                     "-o",
                     f"Dir::Etc::SourceParts={parts_dir}",
+                    "-o",
+                    "APT::Get::List-Cleanup=0",
                 ],
                 line_callback,
                 cancel_event,

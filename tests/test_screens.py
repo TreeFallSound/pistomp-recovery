@@ -136,8 +136,10 @@ def _push(harness: AppHarness, title: str, rows: list[Row], back: bool) -> MenuS
 def test_main_menu_renders(
     recovery_app: AppHarness, fake_data: FakeDataBackend, snapshot: Callable[..., None]
 ) -> None:
-    """The root menu shows the audio card, inverted title, exit icon, and top-level rows."""
+    """The root menu shows the audio card, apt channel, inverted title, exit icon,
+    and top-level rows."""
     fake_data.set_audio_card("iqaudio-codec")
+    fake_data.set_apt_channel("stable")
     harness = recovery_app
     harness.app._screen_stack.clear()
     harness.app._show_main_menu()
@@ -147,6 +149,7 @@ def test_main_menu_renders(
     labels = harness.nav_labels()
     assert labels[0] == ICON_EXIT  # header icon is exit on the root menu
     assert "Audio: iqaudio-codec" in labels
+    assert labels.index("Channel: Stable") == labels.index("Updates") + 1
     assert "Restart Jack" in labels and "Restart MOD" in labels
     assert "Reset to Checkpoint" in labels
     assert "Reboot" in labels and "Power Off" in labels

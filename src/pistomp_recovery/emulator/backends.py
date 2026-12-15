@@ -315,7 +315,7 @@ class EmulatorDataBackend(DataBackend):
         return None
 
     def reset_audio_to_hat(self) -> bool:
-        logger.info("Reset audio to HAT (emulated)")
+        logger.info("Reset to internal audio (emulated)")
         return True
 
     def change_audio_card(self, name: str) -> bool:

@@ -205,7 +205,7 @@ def test_audio_card_submenu_on_an_external_card(
 
     assert harness.nav_labels() == [
         ICON_BACK,
-        "Reset audio to HAT",
+        "Reset to internal audio",
         "audioinjector-wm8731-audio",
         "iqaudio-codec",
         "hifiberry-dacplusadc",
@@ -225,7 +225,7 @@ def test_reset_audio_to_hat_resumes_the_main_app(
     harness.app._show_main_menu()
     harness.inject()
     harness.select("Audio:")
-    harness.select("Reset audio to HAT")
+    harness.select("Reset to internal audio")
     snapshot("confirm")
 
     harness.inject(InputEvent.RIGHT, InputEvent.CLICK)  # focus Yes, confirm
@@ -247,7 +247,7 @@ def test_reset_audio_to_hat_failure(
     harness.app._show_main_menu()
     harness.inject()
     harness.select("Audio:")
-    harness.select("Reset audio to HAT")
+    harness.select("Reset to internal audio")
     harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
     snapshot("failed")
 

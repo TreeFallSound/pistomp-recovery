@@ -354,9 +354,9 @@ class RecoveryAppCore:
                 Row(
                     (
                         Target(
-                            "Reset audio to HAT",
+                            "Reset to internal audio",
                             self._reset_audio_to_hat,
-                            confirm=f"Switch from {external} to the HAT and restart the sound?",
+                            confirm=f"Switch from {external} to internal audio now?",
                         ),
                     )
                 ),

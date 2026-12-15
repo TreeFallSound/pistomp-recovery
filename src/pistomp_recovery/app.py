@@ -28,6 +28,7 @@ from pistomp_recovery.constants import (
     PISTOMP_SRC_DIR,
 )
 from pistomp_recovery.items import Item, Row, Target
+from pistomp_recovery.packages.channel import CHANNEL_LABELS, CHANNELS
 from pistomp_recovery.service import BootMode, CrashInfo
 from pistomp_recovery.ui.screens import Screen
 from pistomp_recovery.ui.screens.crash import CrashScreen
@@ -84,6 +85,8 @@ class RecoveryAppCore:
         # is no deferred clip.
         self._inline_rects: list[Box] = []
         self._screen_stack: list[Screen] = []
+        self._main_menu: MenuScreen | None = None
+        self._unverified: tuple[str, ...] = ()
 
     def _mark_dirty(self, rect: Box | None = None) -> None:
         """Draw a dirty region and push inline or coalesce for the next tick."""
@@ -291,6 +294,11 @@ class RecoveryAppCore:
             Row(prefix="---", separator=True),
             Row((Target("Updates", self._show_updates_menu),)),
         ]
+        channel = self._backends.data.apt_channel()
+        if channel is not None:
+            rows.append(
+                Row((Target(f"Channel: {CHANNEL_LABELS[channel]}", self._show_channel_menu),))
+            )
         if unverified:
             n = len(unverified)
             label = f"{n} package{'s' if n != 1 else ''} unverified"
@@ -323,10 +331,12 @@ class RecoveryAppCore:
         services = self._backends.services
         title: str = f"Recovery! {services.recovery_sha()}"
         menu = self._push_menu(title, self._build_main_menu_rows(), back=False)
+        self._main_menu = menu
 
         def _check() -> None:
             unverified = self._backends.data.unverified_packages()
             if unverified:
+                self._unverified = unverified
                 menu.set_rows(self._build_main_menu_rows(unverified))
                 self._mark_dirty(None)
 
@@ -363,6 +373,63 @@ class RecoveryAppCore:
                 Row((Target("BACK", self.pop_screen),)),
             ]
             self._push_menu("Audio Card Failed", rows, back=True)
+
+    def _show_channel_menu(self) -> None:
+        self._push_menu(
+            "Update Channel",
+            self._channel_rows(),
+            back=True,
+            reload_callback=self._refresh_channel_menu,
+        )
+
+    def _channel_rows(self) -> list[Row]:
+        current = self._backends.data.apt_channel()
+        return [
+            Row(
+                (
+                    Target(
+                        CHANNEL_LABELS[name],
+                        lambda n=name: self._change_channel(n),
+                        confirm=self._channel_confirm(current, name),
+                    ),
+                ),
+                right="current" if name == current else "",
+            )
+            for name in CHANNELS
+        ]
+
+    @staticmethod
+    def _channel_confirm(current: str | None, target: str) -> str:
+        label = CHANNEL_LABELS[target]
+        if current is not None and CHANNELS.index(target) > CHANNELS.index(current):
+            risk = (
+                "Pre-release packages may have bugs."
+                if target == "testing"
+                else "Untested builds from main may break things."
+            )
+            return f"Switch to {label}?\n{risk}"
+        ask = f"Re-sync with {label}?" if target == current else f"Switch to {label}?"
+        return f"{ask}\nPackages newer than {label} will be reverted."
+
+    def _change_channel(self, target: str) -> None:
+        screen: Screen | None = self.current_screen()
+        if not isinstance(screen, MenuScreen):
+            return
+        menu = screen
+
+        def progress(title: str, frac: float, status: str, done: bool) -> None:
+            menu.set_progress(title, frac, status, done=done)
+            self._mark_dirty(None)
+
+        progress(f"Switching to {CHANNEL_LABELS[target]}", 0.0, "", False)
+        self._backends.data.change_apt_channel(target, progress)
+
+    def _refresh_channel_menu(self) -> None:
+        screen: Screen | None = self.current_screen()
+        if isinstance(screen, MenuScreen):
+            screen.set_rows(self._channel_rows())
+        if self._main_menu is not None:
+            self._main_menu.set_rows(self._build_main_menu_rows(self._unverified))
 
     def _show_domain_picker(self, mode: str) -> None:
         rows: list[Row] = []

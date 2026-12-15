@@ -129,6 +129,8 @@ Both use a `device` working branch. The root menu's Checkpoint/Factory/Updates r
 - `packages/installer.py` — pacman wrapper (download/install/rollback-from-cache)
 - `packages/packages.py` — package facet, version tracking, `stamp_packages`
 - `packages/health.py` — `systemctl is-active` / journal helpers
+- `packages/channel.py` — apt channel (stable/testing/unstable) from the `pistomp*.list` files; which lists to write on a switch, which packages to revert
+- `packages/debversion.py` — Debian version comparison (dpkg's algorithm, pure Python)
 - `git_util.py` — git ops: init, commit, factory/device branches, checkout, rollback, `factory_ref()`
 - `stamp.py` — `pistomp-stamp` CLI (stamp/status), called by pi-Stomp on good load
 

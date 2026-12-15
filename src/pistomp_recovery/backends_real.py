@@ -28,10 +28,10 @@ from pistomp_recovery.backends import (
 from pistomp_recovery.constants import (
     AUDIO_SELECT,
     BOOT_FIRMWARE_DIR,
+    DOMAIN_FACETS,
     HAT_STATES_DIR,
     JACK_BACKEND,
     JACK_DEFAULTS,
-    DOMAIN_FACETS,
     PISTOMP_APT_ORIGIN,
     PISTOMP_APT_SOURCE,
     services_for_packages,
@@ -363,9 +363,8 @@ class RealDataBackend(DataBackend):
         if card_id is None:
             return None
         try:
-            backend = dict(
-                line.split("=", 1) for line in Path(JACK_BACKEND).read_text().splitlines() if "=" in line
-            )
+            lines = Path(JACK_BACKEND).read_text().splitlines()
+            backend = dict(line.split("=", 1) for line in lines if "=" in line)
         except OSError:
             return card_id
         return (backend.get("CARD_NAME") if backend.get("CARD_ID") == card_id else None) or card_id

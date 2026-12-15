@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from pistomp_recovery.packages.manager import pistomp_apt_source_files
 
 
@@ -51,3 +53,30 @@ def test_returns_absolute_paths(tmp_path: Path) -> None:
 
 def test_missing_dir_is_empty(tmp_path: Path) -> None:
     assert pistomp_apt_source_files(str(tmp_path / "nope")) == []
+
+
+def test_restricted_update_keeps_other_sources_indexes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without List-Cleanup=0 apt deletes the Debian/raspi indexes, since their
+    # sources are not part of the restricted run.
+    import threading
+
+    from pistomp_recovery.packages import manager
+
+    _touch(tmp_path, "pistomp.list")
+    source = str(tmp_path / "pistomp.list")
+    monkeypatch.setattr("pistomp_recovery.constants.PISTOMP_APT_SOURCE", source)
+    commands: list[list[str]] = []
+
+    def fake_stream(cmd: list[str], *_: object) -> bool:
+        commands.append(cmd)
+        return True
+
+    monkeypatch.setattr(manager, "_stream", fake_stream)
+    assert manager.AptManager().sync_db_restricted(lambda _: None, threading.Event())
+
+    [cmd] = commands
+    assert cmd[:3] == ["sudo", "apt-get", "update"]
+    assert "APT::Get::List-Cleanup=0" in cmd
+    assert any(arg.startswith("Dir::Etc::SourceParts=") for arg in cmd)

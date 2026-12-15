@@ -80,3 +80,41 @@ def test_restricted_update_keeps_other_sources_indexes(
     assert cmd[:3] == ["sudo", "apt-get", "update"]
     assert "APT::Get::List-Cleanup=0" in cmd
     assert any(arg.startswith("Dir::Etc::SourceParts=") for arg in cmd)
+
+
+def test_scoped_apt_leaves_the_shared_cache_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A scoped run that writes pkgcache.bin makes every unscoped apt call
+    # rebuild the full cache in memory (22 s on a Pi 3A+).
+    import subprocess
+    import threading
+
+    from pistomp_recovery.packages import manager
+
+    _touch(tmp_path, "pistomp.list")
+    monkeypatch.setattr(
+        "pistomp_recovery.constants.PISTOMP_APT_SOURCE", str(tmp_path / "pistomp.list")
+    )
+    commands: list[list[str]] = []
+
+    def fake_stream(cmd: list[str], *_: object) -> bool:
+        commands.append(cmd)
+        return True
+
+    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        commands.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(manager, "_stream", fake_stream)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    mgr = manager.AptManager()
+    assert mgr.sync_db_restricted(lambda _: None, threading.Event())
+    mgr.check_updates(("pi-stomp",))
+
+    update, apt_list = commands[0], commands[1]
+    assert apt_list[0] == "apt" and apt_list[-1] == "list"
+    for cmd in (update, apt_list):
+        assert "Dir::Cache::pkgcache=" in cmd
+        assert "Dir::Cache::srcpkgcache=" in cmd
+        assert any(arg.startswith("Dir::Etc::SourceParts=") for arg in cmd)

@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import tempfile
 import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Protocol
 
@@ -41,6 +43,34 @@ def pistomp_apt_source_files(sources_dir: str) -> list[str]:
     if not d.is_dir():
         return []
     return sorted(str(p) for p in d.glob("pistomp*.list"))
+
+
+@contextmanager
+def _pistomp_scope() -> Generator[list[str] | None, None, None]:
+    """apt ``-o`` options that see only the pistomp sources; None without any.
+
+    The package caches are kept off disk: a scoped run as root would replace
+    the shared pkgcache.bin, and every unscoped apt call after it would rebuild
+    the full cache in memory (22 s and 120 MB on a Pi 3A+).
+    """
+    from pistomp_recovery.constants import PISTOMP_APT_SOURCE
+
+    source_files = pistomp_apt_source_files(str(Path(PISTOMP_APT_SOURCE).parent))
+    if not source_files:
+        yield None
+        return
+    parts_dir = tempfile.mkdtemp(prefix="pistomp-apt-src-")
+    try:
+        for src in source_files:
+            os.symlink(src, os.path.join(parts_dir, os.path.basename(src)))
+        yield [
+            "-o", "Dir::Etc::sourcelist=/dev/null",
+            "-o", f"Dir::Etc::SourceParts={parts_dir}",
+            "-o", "Dir::Cache::pkgcache=",
+            "-o", "Dir::Cache::srcpkgcache=",
+        ]
+    finally:
+        shutil.rmtree(parts_dir, ignore_errors=True)
 
 
 def _stream(
@@ -438,46 +468,24 @@ class AptManager:
     def sync_db_restricted(
         self, line_callback: Callable[[str], None], cancel_event: threading.Event
     ) -> bool:
-        from pistomp_recovery.constants import PISTOMP_APT_SOURCE
-
-        sources_dir = str(Path(PISTOMP_APT_SOURCE).parent)
-        source_files = pistomp_apt_source_files(sources_dir)
-        if not source_files:
-            line_callback("No pistomp apt sources found.")
-            return False
-
-        # Point apt at a throwaway SourceParts dir holding only the pistomp
-        # channel lists, so the update skips the slow Debian/raspi mirrors.
-        # List-Cleanup=0 is what keeps their indexes: by default apt deletes
-        # every index of a source not in this run, leaving apt unable to
-        # resolve any Debian dependency until a full update. The cost is that
-        # a pistomp list removed by hand keeps its suite's index until then;
+        # The scope skips the slow Debian/raspi mirrors. List-Cleanup=0 is
+        # what keeps their indexes: by default apt deletes every index of a
+        # source not in this run, leaving apt unable to resolve any Debian
+        # dependency until a full update. The cost is that a pistomp list
+        # removed by hand keeps its suite's index until then;
         # change_apt_channel runs a full update for exactly that reason.
-        parts_dir = tempfile.mkdtemp(prefix="pistomp-apt-src-")
-        try:
-            for src in source_files:
-                os.symlink(src, os.path.join(parts_dir, os.path.basename(src)))
-
+        with _pistomp_scope() as scope:
+            if scope is None:
+                line_callback("No pistomp apt sources found.")
+                return False
             ok = _stream(
-                [
-                    "sudo",
-                    "apt-get",
-                    "update",
-                    "-o",
-                    "Dir::Etc::sourcelist=/dev/null",
-                    "-o",
-                    f"Dir::Etc::SourceParts={parts_dir}",
-                    "-o",
-                    "APT::Get::List-Cleanup=0",
-                ],
+                ["sudo", "apt-get", "update", *scope, "-o", "APT::Get::List-Cleanup=0"],
                 line_callback,
                 cancel_event,
             )
-            if not cancel_event.is_set():
-                self._synced = True
-            return ok
-        finally:
-            shutil.rmtree(parts_dir, ignore_errors=True)
+        if not cancel_event.is_set():
+            self._synced = True
+        return ok
 
     def sync_all_streaming(self, line_callback: Callable[[str], None]) -> bool:
         """``apt-get update`` over every source, streaming its output.
@@ -521,13 +529,16 @@ class AptManager:
         # `apt list` (not --upgradeable) also reports available-but-not-
         # installed packages, which is how a brand-new repo package reaches
         # already-deployed devices. Both shapes are matched in one pass.
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-            ["apt", "list"],
-            capture_output=True,
-            text=True,
-            check=False,
-            env={**os.environ, "LANG": "C", "LC_ALL": "C"},
-        )
+        # Scoped, so a Raspberry Pi archive build of a package pistomp forks
+        # (rpi-preseed) is not offered as its update.
+        with _pistomp_scope() as scope:
+            result: subprocess.CompletedProcess[str] = subprocess.run(
+                ["apt", *(scope or []), "list"],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={**os.environ, "LANG": "C", "LC_ALL": "C"},
+            )
         name_set = set(names)
         # Installedness comes from dpkg, never from the `apt list` line: a
         # package removed-but-not-purged (dpkg state "rc") still prints a

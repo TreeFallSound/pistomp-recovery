@@ -167,8 +167,11 @@ class DataBackend(Protocol):
         """
         ...
 
-    def audio_reset_available(self) -> bool:
-        """True when pistomp-audio ships ``pistomp-audio-select``."""
+    def external_audio_device(self) -> str | None:
+        """The external interface ``JACK_DEVICE`` selects, by name, when
+        ``pistomp-audio-select`` can reset it to the HAT; None when the HAT is selected
+        or pistomp-audio has no helper.
+        """
         ...
 
     def reset_audio_to_hat(self) -> bool:

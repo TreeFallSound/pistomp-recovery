@@ -86,3 +86,19 @@ class TestSelectCard:
         assert selected is not None
         assert selected.endswith("dtoverlay=midi-uart0\n")
         assert "#dtoverlay=midi-uart0" not in selected
+
+
+def test_external_device() -> None:
+    from pistomp_recovery.audio_card import external_device, hat_ids
+
+    hats = hat_ids(["state.IQaudIOCODEC {\n}\n", "state.sndrpihifiberry {\n}\n"])
+    assert hats == {"IQaudIOCODEC", "sndrpihifiberry"}
+    for line, expected in [
+        ('JACK_DEVICE="hw:CARD=UR22C"', "UR22C"),
+        ("JACK_DEVICE=hw:UR22C,0", "UR22C"),
+        ('JACK_DEVICE="hw:0"', None),
+        ('JACK_DEVICE="hw:CARD=IQaudIOCODEC"', None),
+        ('JACK_DEVICE=""', None),
+        ('JACK_SAMPLE_RATE="48000"', None),
+    ]:
+        assert external_device(f'JACK_SAMPLE_RATE="48000"\n{line}\n', hats) == expected, line

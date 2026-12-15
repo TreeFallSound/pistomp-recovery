@@ -273,7 +273,7 @@ class RecoveryAppCore:
         unverified: tuple[str, ...] = (),
     ) -> list[Row]:
         services = self._backends.services
-        card = self._backends.data.audio_card()
+        card = self._backends.data.external_audio_device() or self._backends.data.audio_card()
         rows: list[Row] = [
             Row(
                 (
@@ -348,14 +348,15 @@ class RecoveryAppCore:
 
     def _show_audio_card_menu(self) -> None:
         rows: list[Row] = []
-        if self._backends.data.audio_reset_available():
+        external = self._backends.data.external_audio_device()
+        if external:
             rows += [
                 Row(
                     (
                         Target(
                             "Reset audio to HAT",
                             self._reset_audio_to_hat,
-                            confirm="Use the HAT and\nrestart the sound?",
+                            confirm=f"Switch from {external} to the HAT and restart the sound?",
                         ),
                     )
                 ),

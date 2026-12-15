@@ -28,6 +28,9 @@ from pistomp_recovery.backends import (
 from pistomp_recovery.constants import (
     AUDIO_SELECT,
     BOOT_FIRMWARE_DIR,
+    HAT_STATES_DIR,
+    JACK_BACKEND,
+    JACK_DEFAULTS,
     DOMAIN_FACETS,
     PISTOMP_APT_ORIGIN,
     PISTOMP_APT_SOURCE,
@@ -347,8 +350,25 @@ class RealDataBackend(DataBackend):
             return False
         return True
 
-    def audio_reset_available(self) -> bool:
-        return Path(AUDIO_SELECT).exists()
+    def external_audio_device(self) -> str | None:
+        if not Path(AUDIO_SELECT).exists():
+            return None
+        try:
+            jack = Path(JACK_DEFAULTS).read_text()
+            states = [p.read_text() for p in Path(HAT_STATES_DIR).glob("*.state")]
+        except OSError:
+            logger.debug("Could not read the audio device", exc_info=True)
+            return None
+        card_id = audio_card.external_device(jack, audio_card.hat_ids(states))
+        if card_id is None:
+            return None
+        try:
+            backend = dict(
+                line.split("=", 1) for line in Path(JACK_BACKEND).read_text().splitlines() if "=" in line
+            )
+        except OSError:
+            return card_id
+        return (backend.get("CARD_NAME") if backend.get("CARD_ID") == card_id else None) or card_id
 
     def reset_audio_to_hat(self) -> bool:
         proc = subprocess.run(

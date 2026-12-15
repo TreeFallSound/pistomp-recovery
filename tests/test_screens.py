@@ -183,26 +183,33 @@ def test_audio_card_submenu_renders(
 
     assert harness.nav_labels() == [
         ICON_BACK,
-        "Reset audio to HAT",
         "audioinjector-wm8731-audio",
         "iqaudio-codec",
         "hifiberry-dacplusadc",
     ]
 
 
-def test_audio_card_submenu_without_the_helper(
-    recovery_app: AppHarness, fake_data: FakeDataBackend
+def test_audio_card_submenu_on_an_external_card(
+    recovery_app: AppHarness, fake_data: FakeDataBackend, snapshot: Callable[..., None]
 ) -> None:
-    """An older pistomp-audio has no pistomp-audio-select: no reset row."""
+    """On an external interface the Audio row names it, and its submenu offers the HAT."""
     fake_data.set_audio_card("iqaudio-codec")
-    fake_data._audio_reset_available = False
+    fake_data._external_audio = "Steinberg UR22C"
     harness = recovery_app
     harness.app._screen_stack.clear()
     harness.app._show_main_menu()
     harness.inject()
+    assert "Audio: Steinberg UR22C" in harness.nav_labels()
     harness.select("Audio:")
+    snapshot()
 
-    assert "Reset audio to HAT" not in harness.nav_labels()
+    assert harness.nav_labels() == [
+        ICON_BACK,
+        "Reset audio to HAT",
+        "audioinjector-wm8731-audio",
+        "iqaudio-codec",
+        "hifiberry-dacplusadc",
+    ]
 
 
 def test_reset_audio_to_hat_resumes_the_main_app(
@@ -212,6 +219,7 @@ def test_reset_audio_to_hat_resumes_the_main_app(
     snapshot: Callable[..., None],
 ) -> None:
     fake_data.set_audio_card("iqaudio-codec")
+    fake_data._external_audio = "Steinberg UR22C"
     harness = recovery_app
     harness.app._screen_stack.clear()
     harness.app._show_main_menu()
@@ -233,6 +241,7 @@ def test_reset_audio_to_hat_failure(
 ) -> None:
     fake_data.set_audio_card("iqaudio-codec")
     fake_data._audio_reset_success = False
+    fake_data._external_audio = "Steinberg UR22C"
     harness = recovery_app
     harness.app._screen_stack.clear()
     harness.app._show_main_menu()

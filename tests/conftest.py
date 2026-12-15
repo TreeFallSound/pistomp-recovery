@@ -189,7 +189,7 @@ class FakeDataBackend(DataBackend):
         self._audio_card: str | None = None
         self._card_changes: list[str] = []
         self._card_change_success: bool = True
-        self._audio_reset_available: bool = True
+        self._external_audio: str | None = None
         self._audio_reset_success: bool = True
         self._audio_resets: int = 0
         self._apt_channel: str | None = None
@@ -211,8 +211,8 @@ class FakeDataBackend(DataBackend):
             return True
         return False
 
-    def audio_reset_available(self) -> bool:
-        return self._audio_reset_available
+    def external_audio_device(self) -> str | None:
+        return self._external_audio
 
     def reset_audio_to_hat(self) -> bool:
         self._audio_resets += 1

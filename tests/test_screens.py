@@ -183,10 +183,67 @@ def test_audio_card_submenu_renders(
 
     assert harness.nav_labels() == [
         ICON_BACK,
+        "Reset audio to HAT",
         "audioinjector-wm8731-audio",
         "iqaudio-codec",
         "hifiberry-dacplusadc",
     ]
+
+
+def test_audio_card_submenu_without_the_helper(
+    recovery_app: AppHarness, fake_data: FakeDataBackend
+) -> None:
+    """An older pistomp-audio has no pistomp-audio-select: no reset row."""
+    fake_data.set_audio_card("iqaudio-codec")
+    fake_data._audio_reset_available = False
+    harness = recovery_app
+    harness.app._screen_stack.clear()
+    harness.app._show_main_menu()
+    harness.inject()
+    harness.select("Audio:")
+
+    assert "Reset audio to HAT" not in harness.nav_labels()
+
+
+def test_reset_audio_to_hat_resumes_the_main_app(
+    recovery_app: AppHarness,
+    fake_data: FakeDataBackend,
+    fake_services: FakeServiceBackend,
+    snapshot: Callable[..., None],
+) -> None:
+    fake_data.set_audio_card("iqaudio-codec")
+    harness = recovery_app
+    harness.app._screen_stack.clear()
+    harness.app._show_main_menu()
+    harness.inject()
+    harness.select("Audio:")
+    harness.select("Reset audio to HAT")
+    snapshot("confirm")
+
+    harness.inject(InputEvent.RIGHT, InputEvent.CLICK)  # focus Yes, confirm
+    assert fake_data._audio_resets == 1
+    assert fake_services.calls[-1] == "start_main_app"
+
+
+def test_reset_audio_to_hat_failure(
+    recovery_app: AppHarness,
+    fake_data: FakeDataBackend,
+    fake_services: FakeServiceBackend,
+    snapshot: Callable[..., None],
+) -> None:
+    fake_data.set_audio_card("iqaudio-codec")
+    fake_data._audio_reset_success = False
+    harness = recovery_app
+    harness.app._screen_stack.clear()
+    harness.app._show_main_menu()
+    harness.inject()
+    harness.select("Audio:")
+    harness.select("Reset audio to HAT")
+    harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
+    snapshot("failed")
+
+    assert fake_data._audio_resets == 1
+    assert "start_main_app" not in fake_services.calls
 
 
 def test_audio_card_confirm_reboots(

@@ -189,6 +189,9 @@ class FakeDataBackend(DataBackend):
         self._audio_card: str | None = None
         self._card_changes: list[str] = []
         self._card_change_success: bool = True
+        self._audio_reset_available: bool = True
+        self._audio_reset_success: bool = True
+        self._audio_resets: int = 0
         self._apt_channel: str | None = None
         self._channel_changes: list[str] = []
         self._channel_progress: list[tuple[str, float, str, bool]] = []
@@ -207,6 +210,13 @@ class FakeDataBackend(DataBackend):
             self._audio_card = name
             return True
         return False
+
+    def audio_reset_available(self) -> bool:
+        return self._audio_reset_available
+
+    def reset_audio_to_hat(self) -> bool:
+        self._audio_resets += 1
+        return self._audio_reset_success
 
     def set_apt_channel(self, name: str | None) -> None:
         self._apt_channel = name

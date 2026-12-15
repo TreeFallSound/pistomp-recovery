@@ -167,6 +167,16 @@ class DataBackend(Protocol):
         """
         ...
 
+    def audio_reset_available(self) -> bool:
+        """True when pistomp-audio ships ``pistomp-audio-select``."""
+        ...
+
+    def reset_audio_to_hat(self) -> bool:
+        """Point jack at the HAT (``pistomp-audio-select reset``) and restart it.
+        Returns True on success; the caller then resumes the main app.
+        """
+        ...
+
     def apt_channel(self) -> str | None:
         """The pistomp apt channel the device follows (``stable``/``testing``/
         ``unstable``), or None when it has no pistomp apt source to change.

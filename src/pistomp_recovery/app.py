@@ -347,7 +347,21 @@ class RecoveryAppCore:
         self._push_menu("Unverified Packages", rows, back=True)
 
     def _show_audio_card_menu(self) -> None:
-        rows: list[Row] = [
+        rows: list[Row] = []
+        if self._backends.data.audio_reset_available():
+            rows += [
+                Row(
+                    (
+                        Target(
+                            "Reset audio to HAT",
+                            self._reset_audio_to_hat,
+                            confirm="Use the HAT and\nrestart the sound?",
+                        ),
+                    )
+                ),
+                Row(prefix="---", separator=True),
+            ]
+        rows += [
             Row(
                 (
                     Target(
@@ -360,6 +374,17 @@ class RecoveryAppCore:
             for name in AUDIO_CARD_OVERLAYS
         ]
         self._push_menu("Audio Card", rows, back=True)
+
+    def _reset_audio_to_hat(self) -> None:
+        if self._backends.data.reset_audio_to_hat():
+            self._resume_main_app()
+            return
+        rows: list[Row] = [
+            Row(prefix="Could not reset audio."),
+            Row(prefix=""),
+            Row((Target("BACK", self.pop_screen),)),
+        ]
+        self._push_menu("Reset Audio Failed", rows, back=True)
 
     def _switch_audio_card(self, name: str) -> None:
         if self._backends.data.change_audio_card(name):

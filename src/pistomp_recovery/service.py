@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
@@ -43,10 +44,40 @@ class CrashInfo:
     service_results: dict[str, str] = field(default_factory=dict[str, str])
 
 
+def recent_onfailure_units(services: list[str], since: str = "-60s") -> list[str]:
+    """Services in ``services`` that triggered ``OnFailure=`` within ``since``, in order.
+
+    systemd's ``$MONITOR_UNIT`` would say this, but it is left unset when more than one
+    unit names recovery in ``OnFailure=``, as the whole stack does.
+    """
+    args = ["journalctl", "-b", "--since", since, "--no-pager", "-o", "cat"]
+    for svc in services:
+        args += ["-u", svc]
+    try:
+        out = subprocess.run(args, capture_output=True, text=True).stdout
+    except OSError:
+        return []
+    triggered = set(re.findall(r"^(\S+)\.service: Triggering OnFailure= dependencies", out, re.M))
+    return [svc for svc in services if svc in triggered]
+
+
 def diagnose_crash() -> CrashInfo:
-    """Determine why recovery was triggered."""
+    """Determine why recovery was triggered.
+
+    A unit that crashed and was brought back by ``Restart=always`` has its Result reset to
+    success; systemd's own log line still names it.
+    """
     chain: list[str] = ["jack", "mod-host", "mod-ui", "mod-ala-pi-stomp"]
-    return diagnose_services(chain)
+    info = diagnose_services(chain)
+    if info.failed_service is not None:
+        return info
+    triggered = recent_onfailure_units(chain)
+    if not triggered:
+        return info
+    unit = triggered[0]
+    log = service_journal(unit, lines=100)
+    return replace(info, boot_mode=BootMode.CRASH_RECOVERY, failed_service=unit,
+                   crash_log=log, crash_log_full=log)
 
 
 def _service_crashed(state: str, result: str) -> bool:
@@ -145,8 +176,20 @@ def start_main_app() -> bool:
 
 
 def restart_jack() -> bool:
-    """Restart the JACK audio server."""
+    """Restart the JACK audio server.
+
+    A plain stop blocks on a dead ALSA driver, so jack gets SIGKILL first, but only when
+    its unit counts SIGKILL as success (jack2-pistomp 1.9.22-9 and later); on an older
+    unit the kill would start recovery through OnFailure=.
+    """
     logger.info("Restarting jack")
+    success = subprocess.run(
+        ["systemctl", "show", "jack", "-p", "SuccessExitStatus", "--value"],
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    if "KILL" in success or "SIGKILL" in success:
+        subprocess.run(["sudo", "systemctl", "kill", "-s", "KILL", "jack"], check=False)
     result: subprocess.CompletedProcess[str] = subprocess.run(
         ["sudo", "systemctl", "restart", "jack"],
         capture_output=True,

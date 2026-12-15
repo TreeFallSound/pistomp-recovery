@@ -26,6 +26,7 @@ from pistomp_recovery.backends import (
     ServiceBackend,
 )
 from pistomp_recovery.constants import (
+    AUDIO_SELECT,
     BOOT_FIRMWARE_DIR,
     DOMAIN_FACETS,
     PISTOMP_APT_ORIGIN,
@@ -345,6 +346,21 @@ class RealDataBackend(DataBackend):
             logger.warning("Could not write %s for audio-card change", config, exc_info=True)
             return False
         return True
+
+    def audio_reset_available(self) -> bool:
+        return Path(AUDIO_SELECT).exists()
+
+    def reset_audio_to_hat(self) -> bool:
+        proc = subprocess.run(
+            ["sudo", "-n", AUDIO_SELECT, "reset"], capture_output=True, text=True
+        )
+        if proc.returncode != 0:
+            logger.warning(
+                "pistomp-audio-select reset failed (rc=%d): %s",
+                proc.returncode,
+                proc.stderr.strip(),
+            )
+        return proc.returncode == 0
 
     def apt_channel(self) -> str | None:
         if not isinstance(self._manager, AptManager):

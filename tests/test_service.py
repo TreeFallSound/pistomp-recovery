@@ -3,14 +3,20 @@
 
 from __future__ import annotations
 
+import subprocess
+from collections.abc import Generator
+from contextlib import contextmanager
 from unittest.mock import patch
 
 from pistomp_recovery.service import (
     BootMode,
     _service_crashed,
+    diagnose_crash,
     diagnose_services,
     get_boot_mode,
     is_crash_result,
+    recent_onfailure_units,
+    restart_jack,
 )
 
 # ---------------------------------------------------------------------------
@@ -223,5 +229,94 @@ def test_get_boot_mode_user_recovery_when_all_clean() -> None:
     with (
         patch("pistomp_recovery.service.service_status", return_value="inactive"),
         patch("pistomp_recovery.service.service_last_result", return_value="success"),
+        patch("pistomp_recovery.service.recent_onfailure_units", return_value=[]),
     ):
         assert get_boot_mode() == BootMode.USER_RECOVERY
+
+
+# ---------------------------------------------------------------------------
+# diagnose_crash: systemd's OnFailure= log line
+# ---------------------------------------------------------------------------
+
+
+@contextmanager
+def _all_clean(triggered: list[str]) -> Generator[None, None, None]:
+    with (
+        patch("pistomp_recovery.service.service_status", return_value="active"),
+        patch("pistomp_recovery.service.service_last_result", return_value="success"),
+        patch("pistomp_recovery.service.service_journal", return_value="jack log"),
+        patch("pistomp_recovery.service.recent_onfailure_units", return_value=triggered),
+    ):
+        yield
+
+
+def test_diagnose_crash_uses_the_onfailure_line_after_an_auto_restart() -> None:
+    """Restart=always has already reset Result; systemd's log line still names the crash."""
+    with _all_clean(["jack"]):
+        info = diagnose_crash()
+    assert info.boot_mode == BootMode.CRASH_RECOVERY
+    assert info.failed_service == "jack"
+    assert info.crash_log == "jack log"
+
+
+def test_diagnose_crash_without_a_trigger_is_user_recovery() -> None:
+    with _all_clean([]):
+        assert diagnose_crash().boot_mode == BootMode.USER_RECOVERY
+
+
+def test_diagnose_crash_prefers_a_crash_it_can_see() -> None:
+    def _result(svc: str) -> str:
+        return "exit-code" if svc == "mod-ui" else "success"
+
+    with (
+        patch("pistomp_recovery.service.service_status", return_value="inactive"),
+        patch("pistomp_recovery.service.service_last_result", side_effect=_result),
+        patch("pistomp_recovery.service.service_journal", return_value=""),
+        patch("pistomp_recovery.service.recent_onfailure_units", return_value=["jack"]),
+    ):
+        assert diagnose_crash().failed_service == "mod-ui"
+
+
+def test_recent_onfailure_units_reads_systemds_line() -> None:
+    log = (
+        "Starting jack.service - JACK2 Audio Server...\n"
+        "mod-ala-pi-stomp.service: Triggering OnFailure= dependencies.\n"
+        "jack.service: Triggering OnFailure= dependencies.\n"
+        "crashy.service: Triggering OnFailure= dependencies.\n"
+    )
+    done = subprocess.CompletedProcess(["journalctl"], 0, log, "")
+    with patch("pistomp_recovery.service.subprocess.run", return_value=done) as run:
+        assert recent_onfailure_units(["jack", "mod-host", "mod-ala-pi-stomp"]) == [
+            "jack",
+            "mod-ala-pi-stomp",
+        ]
+    assert run.call_args.args[0][-6:] == ["-u", "jack", "-u", "mod-host", "-u", "mod-ala-pi-stomp"]
+
+
+# ---------------------------------------------------------------------------
+# restart_jack
+# ---------------------------------------------------------------------------
+
+
+def _restart_calls(success_exit_status: str) -> list[list[str]]:
+    calls: list[list[str]] = []
+
+    def _run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        out = success_exit_status if args[:2] == ["systemctl", "show"] else ""
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    with patch("pistomp_recovery.service.subprocess.run", side_effect=_run):
+        assert restart_jack()
+    return [c for c in calls if c[0] == "sudo"]
+
+
+def test_restart_jack_kills_first_when_the_unit_allows_it() -> None:
+    assert _restart_calls("KILL\n") == [
+        ["sudo", "systemctl", "kill", "-s", "KILL", "jack"],
+        ["sudo", "systemctl", "restart", "jack"],
+    ]
+
+
+def test_restart_jack_on_an_old_unit_does_not_kill() -> None:
+    assert _restart_calls("\n") == [["sudo", "systemctl", "restart", "jack"]]

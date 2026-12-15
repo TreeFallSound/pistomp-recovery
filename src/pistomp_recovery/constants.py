@@ -52,6 +52,8 @@ AUDIO_CARD_OVERLAYS: tuple[str, ...] = (
 # Seeds /var/lib/alsa/asound.state for an overlay. Shipped by pistomp-audio
 # (>= 1.1.0-1); see docs/configure-audio-service-plan.md in pi-gen-pistomp.
 SEED_SCRIPT: str = "/usr/lib/pistomp/alsa/seed.sh"
+# pistomp-audio (>= 1.1.0-4~pre3): the one writer of JACK_DEVICE.
+AUDIO_SELECT: str = "/usr/sbin/pistomp-audio-select"
 ALSA_STATE_FILE: str = "/var/lib/alsa/asound.state"
 
 LCD_WIDTH: int = 320

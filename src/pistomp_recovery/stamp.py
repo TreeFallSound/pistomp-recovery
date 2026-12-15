@@ -2,46 +2,49 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 
-from pistomp_recovery.facet import all_facets, register_default_facets
+from pistomp_recovery.facet import Facet, all_facets, register_default_facets
 
 FACET_ORDER: tuple[str, ...] = ("pedalboards", "plugins", "packages", "config", "boot")
 
 
-def cmd_stamp(args: argparse.Namespace) -> None:
-    """Stamp current state as known-good across all facets.
+@runtime_checkable
+class _ItemStamp(Protocol):
+    def stamp_item(self, name: str) -> str | None: ...
 
-    When ``--pedalboard <bundle>`` is given, the pedalboards facet stamps only
-    that single pedalboard so per-pedalboard timestamps are preserved.
-    When ``--plugin <name>`` is given, the plugins facet stamps only that
-    single bundle (appends its dir name to the known-good set).
-    Other facets are always stamped globally.
+
+def _stamp_item(facets: dict[str, Facet], facet_name: str, item: str) -> None:
+    facet = facets.get(facet_name)
+    if not isinstance(facet, _ItemStamp):
+        return
+    tag = facet.stamp_item(item)
+    print(f"stamped {facet_name}/{item}" + (f": {tag[:8]}" if tag else ""))
+
+
+def cmd_stamp(args: argparse.Namespace) -> None:
+    """Stamp current state as known-good.
+
+    ``<bundle>`` or ``--pedalboard`` stamps only that pedalboard, and ``--plugin`` only
+    that plugin bundle. ``--facet`` (repeatable) stamps only the named facets; pi-stomp
+    stamps boot and config once it runs on the current audio setup. With no argument,
+    every facet is stamped.
     """
     facets = all_facets()
+    pedalboard: str | None = args.pedalboard or args.bundle
+    if pedalboard:
+        _stamp_item(facets, "pedalboards", Path(pedalboard).name)
+        return
+    if args.plugin:
+        _stamp_item(facets, "plugins", args.plugin)
+        return
+    wanted: list[str] = args.facet or list(FACET_ORDER)
     for name in FACET_ORDER:
         facet = facets.get(name)
-        if facet is None:
+        if name not in wanted or facet is None:
             continue
-        pedalboard_arg = args.pedalboard or getattr(args, "bundle", None)
-        if name == "pedalboards" and pedalboard_arg:
-            name_arg = Path(pedalboard_arg).name
-            tag: str | None = facet.stamp_item(name_arg)  # type: ignore[union-attr]
-            if tag:
-                print(f"stamped {name}/{name_arg}: {tag[:8]}")
-            else:
-                print(f"stamped {name}/{name_arg}")
-        elif name == "plugins" and args.plugin:
-            tag = facet.stamp_item(args.plugin)  # type: ignore[union-attr]
-            if tag:
-                print(f"stamped {name}/{args.plugin}: {tag[:8]}")
-            else:
-                print(f"stamped {name}/{args.plugin}")
-        else:
-            tag = facet.stamp()
-            if tag:
-                print(f"stamped {name}: {tag[:8]}")
-            else:
-                print(f"stamped {name}")
+        tag = facet.stamp()
+        print(f"stamped {name}" + (f": {tag[:8]}" if tag else ""))
 
 
 def cmd_status(args: argparse.Namespace) -> None:
@@ -83,6 +86,12 @@ def main(args: list[str] | None = None) -> None:
         type=str,
         default=None,
         help="Plugin bundle dir name to stamp individually (appends to known-good set)",
+    )
+    stamp_parser.add_argument(
+        "--facet",
+        action="append",
+        choices=FACET_ORDER,
+        help="Stamp only this facet (repeatable)",
     )
 
     sub.add_parser("status", help="Show dirty state across all facets")

@@ -39,6 +39,7 @@ from pistomp_recovery.emulator.controls import FakeEncoderInput, FakeInputManage
 from pistomp_recovery.facet import Facet, RollbackTarget, clear_facets, register_facet
 from pistomp_recovery.file_facet import FileFacet, TrackedFile
 from pistomp_recovery.items import Action, Item, PackageUpdate
+from pistomp_recovery.packages.channel import CHANNEL_LABELS, CHANNELS
 from pistomp_recovery.pedalboards import PedalboardFacet
 from pistomp_recovery.service import BootMode, CrashInfo
 from pistomp_recovery.ui.widgets.misc import Box, InputEvent
@@ -264,6 +265,7 @@ class EmulatorDataBackend(DataBackend):
         )
         self._pedalboard_facet = PedalboardFacet(self._pedalboards_dir)
         self._package_facet = EmulatorPackageFacet()
+        self._apt_channel: str = "stable"
         register_facet("config", self._config_facet)
         register_facet("boot", self._boot_facet)
         register_facet("pedalboards", self._pedalboard_facet)
@@ -322,6 +324,31 @@ class EmulatorDataBackend(DataBackend):
         # Mirror the real backend's seed: write a marker file where the
         # emulator's fake root keeps the state, so tests can assert seeding.
         (self._system_dir / "asound.state").write_text(f"seeded for {name}\n")
+        return True
+
+    def apt_channel(self) -> str | None:
+        return self._apt_channel
+
+    def change_apt_channel(self, target: str, progress: ProgressCallback) -> bool:
+        """Simulate a switch; leaving a less stable channel reverts two packages."""
+        leaving = CHANNELS.index(target) < CHANNELS.index(self._apt_channel)
+        label = CHANNEL_LABELS[target]
+
+        def _run() -> None:
+            for i in range(1, 6):
+                frac = 0.1 + i * 0.06
+                progress("Updating package lists", frac, f"Get:{i} trixie InRelease", False)
+                time.sleep(0.15)
+            self._apt_channel = target
+            if leaving:
+                for name in ("pi-stomp", "mod-ui"):
+                    progress("Reverting 2 packages", 0.7, f"Unpacking {name}", False)
+                    time.sleep(0.3)
+                progress(f"On {label}", 1.0, "2 reverted. Click to continue.", True)
+            else:
+                progress(f"On {label}", 1.0, "Click to continue.", True)
+
+        threading.Thread(target=_run, daemon=True).start()
         return True
 
     def factory_plugin_size(self) -> int | None:

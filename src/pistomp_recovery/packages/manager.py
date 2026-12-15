@@ -43,6 +43,85 @@ def pistomp_apt_source_files(sources_dir: str) -> list[str]:
     return sorted(str(p) for p in d.glob("pistomp*.list"))
 
 
+def _stream(
+    cmd: list[str],
+    line_callback: Callable[[str], None],
+    cancel_event: threading.Event | None = None,
+) -> bool:
+    """Run ``cmd``, passing each non-empty output line to ``line_callback``.
+
+    Kills the process and returns False once ``cancel_event`` is set.
+    """
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    assert proc.stdout is not None
+    fd = proc.stdout.fileno()
+    buf = ""
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            proc.kill()
+            proc.wait()
+            return False
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if fd in r:
+            chunk = os.read(fd, 4096).decode(errors="replace")
+            if not chunk:
+                break
+            buf += chunk
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                stripped = line.rstrip("\r")
+                if stripped:
+                    line_callback(stripped)
+    if buf.rstrip("\r"):
+        line_callback(buf.rstrip("\r"))
+    proc.wait()
+    return proc.returncode == 0
+
+
+def _origin_packages_files(lists: Path, origin: str) -> list[Path]:
+    """apt's Packages index files for every suite whose Release says ``Origin: origin``."""
+    # Repos configured with [trusted=yes] only produce a plain Release file
+    # (no InRelease), so both are checked.
+    release_files = [
+        *lists.glob("*_InRelease"),
+        *[f for f in lists.glob("*_Release") if not f.name.endswith("_Release.gpg")],
+    ]
+    found: list[Path] = []
+    for release_file in release_files:
+        try:
+            content = release_file.read_text(errors="replace")
+        except OSError:
+            continue
+        if not any(line.strip() == f"Origin: {origin}" for line in content.splitlines()):
+            continue
+        # Same URL prefix, different suffix, e.g.
+        #   host_pi-gen-pistomp_dists_trixie_InRelease
+        #   host_pi-gen-pistomp_dists_trixie_main_binary-arm64_Packages
+        suffix = "_InRelease" if release_file.name.endswith("_InRelease") else "_Release"
+        prefix = release_file.name[: -len(suffix)]
+        found += lists.glob(f"{prefix}_*_Packages")
+    return found
+
+
+def offered_versions(origin: str, lists_dir: str = "/var/lib/apt/lists") -> dict[str, set[str]]:
+    """Every version of every package the suites of ``origin`` publish."""
+    offered: dict[str, set[str]] = {}
+    for pkg_file in _origin_packages_files(Path(lists_dir), origin):
+        try:
+            text = pkg_file.read_text(errors="replace")
+        except OSError:
+            continue
+        name: str | None = None
+        for line in text.splitlines():
+            if line.startswith("Package: "):
+                name = line[9:].strip()
+            elif line.startswith("Version: ") and name is not None:
+                offered.setdefault(name, set()).add(line[9:].strip())
+            elif not line.strip():
+                name = None
+    return offered
+
+
 class PackageManager(Protocol):
     """Minimal operations needed to query, install, and roll back packages."""
 
@@ -376,7 +455,7 @@ class AptManager:
             for src in source_files:
                 os.symlink(src, os.path.join(parts_dir, os.path.basename(src)))
 
-            proc = subprocess.Popen(
+            ok = _stream(
                 [
                     "sudo",
                     "apt-get",
@@ -386,36 +465,50 @@ class AptManager:
                     "-o",
                     f"Dir::Etc::SourceParts={parts_dir}",
                 ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
+                line_callback,
+                cancel_event,
             )
-            assert proc.stdout is not None
-            fd = proc.stdout.fileno()
-            buf = ""
-            while True:
-                if cancel_event.is_set():
-                    proc.kill()
-                    proc.wait()
-                    return False
-                r, _, _ = select.select([fd], [], [], 0.1)
-                if fd in r:
-                    chunk = os.read(fd, 4096).decode(errors="replace")
-                    if not chunk:
-                        break
-                    buf += chunk
-                    while "\n" in buf:
-                        line, buf = buf.split("\n", 1)
-                        stripped = line.rstrip("\r")
-                        if stripped:
-                            line_callback(stripped)
-            if buf.rstrip("\r"):
-                line_callback(buf.rstrip("\r"))
-            proc.wait()
-            self._synced = True
-            return proc.returncode == 0
+            if not cancel_event.is_set():
+                self._synced = True
+            return ok
         finally:
             shutil.rmtree(parts_dir, ignore_errors=True)
+
+    def sync_all_streaming(self, line_callback: Callable[[str], None]) -> bool:
+        """``apt-get update`` over every source, streaming its output.
+
+        Unlike sync_db_restricted, this drops the index files of a suite
+        whose list was removed, so apt stops offering its versions.
+        """
+        ok = _stream(["sudo", "apt-get", "update"], line_callback)
+        self._synced = True
+        return ok
+
+    def install_exact(
+        self, versions: dict[str, str], line_callback: Callable[[str], None]
+    ) -> bool:
+        """Install each package at exactly the given version, downgrading as
+        needed, in one transaction so their dependencies on each other hold.
+        ``--no-remove`` makes apt fail rather than remove anything to get there.
+        """
+        return _stream(
+            [
+                "sudo",
+                "env",
+                "DEBIAN_FRONTEND=noninteractive",
+                "apt-get",
+                "install",
+                "-y",
+                "--allow-downgrades",
+                "--no-remove",
+                "-o",
+                "Dpkg::Options::=--force-confdef",
+                "-o",
+                "Dpkg::Options::=--force-confold",
+                *(f"{name}={version}" for name, version in sorted(versions.items())),
+            ],
+            line_callback,
+        )
 
     def check_updates(self, names: tuple[str, ...]) -> list[tuple[str, str, str]]:
         if not self._synced:
@@ -551,40 +644,7 @@ class AptManager:
     def discover_packages(
         self, origin: str, lists_dir: str = "/var/lib/apt/lists"
     ) -> tuple[str, ...]:
-        lists = Path(lists_dir)
-        available: set[str] = set()
-        try:
-            # Find InRelease or Release files whose Origin: header matches, then
-            # parse the corresponding binary Packages file to collect package names.
-            # Repos configured with [trusted=yes] only produce a plain Release file
-            # (no InRelease), so we must check both.
-            release_files = [
-                *lists.glob("*_InRelease"),
-                *[f for f in lists.glob("*_Release") if not f.name.endswith("_Release.gpg")],
-            ]
-            for release_file in release_files:
-                try:
-                    content = release_file.read_text(errors="replace")
-                except OSError:
-                    continue
-                if not any(line.strip() == f"Origin: {origin}" for line in content.splitlines()):
-                    continue
-                # Derive the Packages file path: same URL prefix, different suffix.
-                # e.g. sastraxi.github.io_pi-gen-pistomp_dists_trixie_InRelease →
-                #      sastraxi.github.io_pi-gen-pistomp_dists_trixie_main_binary-arm64_Packages
-                suffix = "_InRelease" if release_file.name.endswith("_InRelease") else "_Release"
-                prefix = release_file.name[: -len(suffix)]
-                for pkg_file in lists.glob(f"{prefix}_*_Packages"):
-                    try:
-                        for line in pkg_file.read_text(errors="replace").splitlines():
-                            if line.startswith("Package: "):
-                                available.add(line[9:].strip())
-                    except OSError:
-                        continue
-        except OSError:
-            logger.warning("Could not scan %s for origin %r", lists_dir, origin)
-            return ()
-
+        available = set(offered_versions(origin, lists_dir))
         if not available:
             logger.warning("No packages found for apt origin %r", origin)
             return ()

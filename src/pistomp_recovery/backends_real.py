@@ -28,6 +28,8 @@ from pistomp_recovery.backends import (
 from pistomp_recovery.constants import (
     BOOT_FIRMWARE_DIR,
     DOMAIN_FACETS,
+    PISTOMP_APT_ORIGIN,
+    PISTOMP_APT_SOURCE,
     services_for_packages,
 )
 from pistomp_recovery.facet import Facet, all_facets, register_default_facets
@@ -43,7 +45,13 @@ from pistomp_recovery.hardware.switch import AdcSwitch, GpioSwitch, Switch
 from pistomp_recovery.hardware.tweak_pot import TweakInput, TweakPot
 from pistomp_recovery.hardware.version import is_v2, tweak_adc_channels
 from pistomp_recovery.items import Item
-from pistomp_recovery.packages.manager import PackageManager, detect_package_manager
+from pistomp_recovery.packages import channel
+from pistomp_recovery.packages.manager import (
+    AptManager,
+    PackageManager,
+    detect_package_manager,
+    offered_versions,
+)
 from pistomp_recovery.service import (
     CrashInfo,
     diagnose_crash,
@@ -60,6 +68,9 @@ from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 
 logger = logging.getLogger(__name__)
 
+# Characters of an apt output line that fit the progress status line.
+_STATUS_COLS: int = 38
+
 
 def _seed_alsa_state(name: str) -> bool:
     """Seed /var/lib/alsa/asound.state for overlay ``name`` via seed.sh.
@@ -75,6 +86,29 @@ def _seed_alsa_state(name: str) -> bool:
         )
         return False
     return True
+
+
+def _restart_services(packages: list[str], progress: ProgressCallback) -> bool:
+    """Restart the running services ``packages`` affect.
+
+    Restarting pistomp-recovery itself goes last and ends this process;
+    returns True when that happened.
+    """
+    to_restart = [
+        svc
+        for svc in services_for_packages(packages)
+        if svc != "pistomp-recovery"
+        and subprocess.run(["systemctl", "is-active", "--quiet", svc], check=False).returncode == 0
+    ]
+    for svc in to_restart:
+        progress("Restarting", 0.95, svc, False)
+        subprocess.run(["sudo", "systemctl", "restart", svc], check=False)
+
+    if "pistomp-recovery" in packages:
+        progress("Restarting", 1.0, "pistomp-recovery", False)
+        subprocess.run(["sudo", "systemctl", "restart", "pistomp-recovery"], check=False)
+        return True
+    return False
 
 
 class LcdDisplayBackend(DisplayBackend):
@@ -312,6 +346,72 @@ class RealDataBackend(DataBackend):
             return False
         return True
 
+    def apt_channel(self) -> str | None:
+        if not isinstance(self._manager, AptManager):
+            return None
+        return channel.current_channel(Path(PISTOMP_APT_SOURCE).parent)
+
+    def change_apt_channel(self, target: str, progress: ProgressCallback) -> bool:
+        manager = self._manager
+        if not isinstance(manager, AptManager):
+            return False
+        sources_dir = Path(PISTOMP_APT_SOURCE).parent
+        label = channel.CHANNEL_LABELS[target]
+
+        def status(title: str, frac: float) -> Callable[[str], None]:
+            def on_line(line: str) -> None:
+                logger.info("apt: %s", line)
+                progress(title, frac, line[:_STATUS_COLS], False)
+
+            return on_line
+
+        def _run() -> None:
+            if not self.has_internet():
+                progress("No internet", 0.0, "Channel unchanged.", True)
+                return
+            changes = channel.source_changes(sources_dir, target)
+            if changes is None:
+                progress("Failed", 0.0, "Could not read pistomp.list.", True)
+                return
+            # Read before switching: a package only the old channel offers
+            # leaves the index along with its list.
+            installed = manager.list_installed(manager.discover_packages(PISTOMP_APT_ORIGIN))
+
+            progress(f"Switching to {label}", 0.05, "Writing apt sources", False)
+            try:
+                for path, text in changes.write.items():
+                    privileged.write_text(path, text)
+                for path in changes.remove:
+                    privileged.remove(path)
+            except OSError:
+                logger.warning("Could not write apt sources for %s", target, exc_info=True)
+                progress("Failed", 0.0, "Could not write apt sources.", True)
+                return
+            self._update_items = None
+
+            if not manager.sync_all_streaming(status("Updating package lists", 0.1)):
+                progress("Update failed", 0.1, f"Pick {label} again to retry.", True)
+                return
+
+            plan = channel.plan_revert(installed, offered_versions(PISTOMP_APT_ORIGIN))
+            for name in plan.stranded:
+                logger.info("%s is not on %s; left installed", name, target)
+            if plan.reinstall:
+                n = len(plan.reinstall)
+                logger.info("Reverting for %s: %s", target, plan.reinstall)
+                title = f"Reverting {n} package{'s' if n != 1 else ''}"
+                if not manager.install_exact(plan.reinstall, status(title, 0.5)):
+                    progress("Revert failed", 0.5, f"Pick {label} again to retry.", True)
+                    return
+                if _restart_services(list(plan.reinstall), progress):
+                    return
+                progress(f"On {label}", 1.0, f"{n} reverted. Click to continue.", True)
+            else:
+                progress(f"On {label}", 1.0, "Click to continue.", True)
+
+        threading.Thread(target=_run, daemon=True).start()
+        return True
+
     def factory_plugin_size(self) -> int | None:
         facet = all_facets().get("plugins")
         if facet is None:
@@ -369,22 +469,7 @@ class RealDataBackend(DataBackend):
                 result.append(False)
                 return
 
-            to_restart = [
-                svc
-                for svc in services_for_packages(packages)
-                if svc != "pistomp-recovery"
-                and subprocess.run(
-                    ["systemctl", "is-active", "--quiet", svc], check=False
-                ).returncode
-                == 0
-            ]
-            for svc in to_restart:
-                progress("Restarting", 0.95, svc, False)
-                subprocess.run(["sudo", "systemctl", "restart", svc], check=False)
-
-            if "pistomp-recovery" in packages:
-                progress("Restarting", 1.0, "pistomp-recovery", False)
-                subprocess.run(["sudo", "systemctl", "restart", "pistomp-recovery"], check=False)
+            if _restart_services(packages, progress):
                 return
 
             self._remove_from_update_cache(packages)

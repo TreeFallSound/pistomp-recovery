@@ -136,8 +136,10 @@ def _push(harness: AppHarness, title: str, rows: list[Row], back: bool) -> MenuS
 def test_main_menu_renders(
     recovery_app: AppHarness, fake_data: FakeDataBackend, snapshot: Callable[..., None]
 ) -> None:
-    """The root menu shows the audio card, inverted title, exit icon, and top-level rows."""
+    """The root menu shows the audio card, apt channel, inverted title, exit icon,
+    and top-level rows."""
     fake_data.set_audio_card("iqaudio-codec")
+    fake_data.set_apt_channel("stable")
     harness = recovery_app
     harness.app._screen_stack.clear()
     harness.app._show_main_menu()
@@ -147,6 +149,7 @@ def test_main_menu_renders(
     labels = harness.nav_labels()
     assert labels[0] == ICON_EXIT  # header icon is exit on the root menu
     assert "Audio: iqaudio-codec" in labels
+    assert labels.index("Channel: Stable") == labels.index("Updates") + 1
     assert "Restart Jack" in labels and "Restart MOD" in labels
     assert "Reset to Checkpoint" in labels
     assert "Reboot" in labels and "Power Off" in labels
@@ -225,6 +228,74 @@ def test_audio_card_change_failure_no_reboot(
 
     assert fake_data._card_changes == ["hifiberry-dacplusadc"]
     assert "reboot" not in fake_services.calls
+
+
+def test_main_menu_hides_channel_without_pistomp_source(
+    recovery_app: AppHarness, fake_data: FakeDataBackend
+) -> None:
+    fake_data.set_apt_channel(None)
+    harness = recovery_app
+    harness.app._screen_stack.clear()
+    harness.app._show_main_menu()
+    harness.inject()
+
+    assert not any(label.startswith("Channel:") for label in harness.nav_labels())
+
+
+def test_channel_submenu_marks_current(
+    recovery_app: AppHarness, fake_data: FakeDataBackend, snapshot: Callable[..., None]
+) -> None:
+    fake_data.set_apt_channel("testing")
+    harness = recovery_app
+    harness.app._screen_stack.clear()
+    harness.app._show_main_menu()
+    harness.inject()
+    harness.select("Channel: Testing")
+    snapshot()
+
+    assert harness.nav_labels() == [ICON_BACK, "Stable", "Testing", "Unstable"]
+    menu = harness._menu()
+    assert menu is not None
+    assert [row.right for row in menu._rows] == ["", "current", ""]
+
+
+def test_leaving_a_channel_warns_of_reverts_and_switches(
+    recovery_app: AppHarness, fake_data: FakeDataBackend, snapshot: Callable[..., None]
+) -> None:
+    fake_data.set_apt_channel("unstable")
+    fake_data._channel_progress = [("On Stable", 1.0, "2 reverted. Click to continue.", True)]
+    harness = recovery_app
+    harness.app._screen_stack.clear()
+    harness.app._show_main_menu()
+    harness.inject()
+    harness.select("Channel: Unstable")
+    harness.select("Stable")
+    snapshot("confirm")
+
+    harness.inject(InputEvent.RIGHT, InputEvent.CLICK)  # focus Yes, confirm
+    assert fake_data._channel_changes == ["stable"]
+    snapshot("done")
+
+    harness.inject(InputEvent.CLICK)  # click to continue
+    menu = harness._menu()
+    assert menu is not None
+    assert [row.right for row in menu._rows] == ["current", "", ""]
+    harness.app.pop_screen()
+    assert "Channel: Stable" in harness.nav_labels()
+
+
+def test_channel_confirm_text() -> None:
+    confirm = RecoveryAppCore._channel_confirm
+    assert confirm("stable", "testing") == (
+        "Switch to Testing?\nPre-release packages may have bugs."
+    )
+    assert confirm("testing", "unstable").startswith("Switch to Unstable?\nUntested")
+    assert confirm("unstable", "testing") == (
+        "Switch to Testing?\nPackages newer than Testing will be reverted."
+    )
+    assert confirm("stable", "stable") == (
+        "Re-sync with Stable?\nPackages newer than Stable will be reverted."
+    )
 
 
 def test_submenu_has_back_icon(recovery_app: AppHarness, snapshot: Callable[..., None]) -> None:

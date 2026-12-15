@@ -167,6 +167,22 @@ class DataBackend(Protocol):
         """
         ...
 
+    def apt_channel(self) -> str | None:
+        """The pistomp apt channel the device follows (``stable``/``testing``/
+        ``unstable``), or None when it has no pistomp apt source to change.
+        """
+        ...
+
+    def change_apt_channel(self, target: str, progress: ProgressCallback) -> bool:
+        """Point the device's apt sources at channel ``target``, then reinstall, at
+        the channel's own version, every package installed above anything the
+        channel offers. Picking the current channel re-runs that revert.
+
+        Runs on a worker thread like :meth:`install_packages`; progress()
+        reports each step and ends with ``done=True``.
+        """
+        ...
+
 
 @runtime_checkable
 class ServiceBackend(Protocol):

@@ -55,8 +55,8 @@ SEED_SCRIPT: str = "/usr/lib/pistomp/alsa/seed.sh"
 # pistomp-audio (>= 1.1.0-4~pre3): the one writer of JACK_DEVICE.
 AUDIO_SELECT: str = "/usr/sbin/pistomp-audio-select"
 JACK_DEFAULTS: str = "/etc/default/jack"
-# jack2-pistomp's jack-prep: CARD_ID and CARD_NAME of the card jackd runs.
-JACK_BACKEND: str = "/run/pistomp/jack-backend"
+# jack2-pistomp's jack-prep: one file per external card it has opened, with NAME=.
+JACK_CARD_CACHE: str = "/var/lib/pistomp-jack"
 # pistomp-audio's known-good mixer states; one state.<id> section per supported HAT.
 HAT_STATES_DIR: str = "/usr/lib/pistomp/alsa"
 ALSA_STATE_FILE: str = "/var/lib/alsa/asound.state"

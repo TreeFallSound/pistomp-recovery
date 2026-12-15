@@ -21,6 +21,9 @@ def init(headless: bool = True) -> None:
             return
         if headless and "SDL_VIDEODRIVER" not in os.environ:
             os.environ["SDL_VIDEODRIVER"] = "dummy"
+        # pygame.init() opens the mixer on ALSA's default card, the HAT, and jackd then
+        # cannot open it. Recovery plays no sound.
+        os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
         import pygame
         import pygame._freetype as _freetype
 

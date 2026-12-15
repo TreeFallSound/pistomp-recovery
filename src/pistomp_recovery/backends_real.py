@@ -30,7 +30,7 @@ from pistomp_recovery.constants import (
     BOOT_FIRMWARE_DIR,
     DOMAIN_FACETS,
     HAT_STATES_DIR,
-    JACK_BACKEND,
+    JACK_CARD_CACHE,
     JACK_DEFAULTS,
     PISTOMP_APT_ORIGIN,
     PISTOMP_APT_SOURCE,
@@ -363,11 +363,11 @@ class RealDataBackend(DataBackend):
         if card_id is None:
             return None
         try:
-            lines = Path(JACK_BACKEND).read_text().splitlines()
-            backend = dict(line.split("=", 1) for line in lines if "=" in line)
+            lines = (Path(JACK_CARD_CACHE) / card_id).read_text().splitlines()
         except OSError:
             return card_id
-        return (backend.get("CARD_NAME") if backend.get("CARD_ID") == card_id else None) or card_id
+        cached = dict(line.split("=", 1) for line in lines if "=" in line)
+        return cached.get("NAME") or card_id
 
     def reset_audio_to_hat(self) -> bool:
         proc = subprocess.run(

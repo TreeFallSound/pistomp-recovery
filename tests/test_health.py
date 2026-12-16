@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from pistomp_recovery.packages.health import service_journal
+from pistomp_recovery.packages.health import first_onfailure_unit, service_journal
 
 _PERMISSION_ERROR: str = "No journal files were opened due to insufficient permissions."
 
@@ -68,3 +68,39 @@ def test_service_journal_passes_line_count(lines: int) -> None:
 
     argv: list[Any] = mock_run.call_args.args[0]
     assert str(lines) in argv
+
+
+# psdev, mod-host killed while mod-ui was still in its ExecStartPost wait.
+_TRIGGERS: str = """\
+mod-host.service: Main process exited, code=killed, status=9/KILL
+mod-host.service: Failed with result 'signal'.
+mod-host.service: Triggering OnFailure= dependencies.
+mod-ui.service: Control process exited, code=killed, status=15/TERM
+mod-ui.service: Failed with result 'signal'.
+mod-ui.service: Triggering OnFailure= dependencies.
+"""
+_CHAIN: list[str] = ["jack", "mod-host", "mod-ui", "mod-ala-pi-stomp"]
+
+
+def test_first_onfailure_unit_is_the_earliest_trigger() -> None:
+    with patch("subprocess.run", return_value=_completed(stdout=_TRIGGERS)):
+        assert first_onfailure_unit(_CHAIN) == "mod-host"
+
+
+def test_first_onfailure_unit_skips_units_outside_the_chain() -> None:
+    log = "pistomp-pcm-check.service: Triggering OnFailure= dependencies.\n" + _TRIGGERS
+    with patch("subprocess.run", return_value=_completed(stdout=log)):
+        assert first_onfailure_unit(_CHAIN) == "mod-host"
+
+
+def test_first_onfailure_unit_reads_the_journal_under_sudo() -> None:
+    with patch("subprocess.run", return_value=_completed()) as mock_run:
+        assert first_onfailure_unit(_CHAIN) is None
+    argv: list[str] = mock_run.call_args.args[0]
+    assert argv[:2] == ["sudo", "journalctl"]
+
+
+def test_first_onfailure_unit_is_none_when_journalctl_fails() -> None:
+    failed = _completed(returncode=1, stdout=_TRIGGERS, stderr=_PERMISSION_ERROR)
+    with patch("subprocess.run", return_value=failed):
+        assert first_onfailure_unit(_CHAIN) is None

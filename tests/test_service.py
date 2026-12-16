@@ -3,15 +3,25 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from unittest.mock import patch
+
+import pytest
 
 from pistomp_recovery.service import (
     BootMode,
     _service_crashed,
+    diagnose_crash,
     diagnose_services,
     get_boot_mode,
     is_crash_result,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_journal_triggers() -> Iterator[None]:
+    with patch("pistomp_recovery.service.first_onfailure_unit", return_value=None):
+        yield
 
 # ---------------------------------------------------------------------------
 # is_crash_result
@@ -225,3 +235,48 @@ def test_get_boot_mode_user_recovery_when_all_clean() -> None:
         patch("pistomp_recovery.service.service_last_result", return_value="success"),
     ):
         assert get_boot_mode() == BootMode.USER_RECOVERY
+
+
+# ---------------------------------------------------------------------------
+# diagnose_crash
+# ---------------------------------------------------------------------------
+
+
+def _log_named(name: str, lines: int = 10) -> str:
+    return f"{name} log"
+
+
+def test_diagnose_crash_names_the_unit_that_failed_first() -> None:
+    """mod-host crashed and restarted (Result reset); mod-ui, stopped mid-start, kept 'signal'."""
+    results = {
+        "jack": "success",
+        "mod-host": "success",
+        "mod-ui": "signal",
+        "mod-ala-pi-stomp": "success",
+    }
+    with (
+        patch("pistomp_recovery.service.service_status", return_value="active"),
+        patch("pistomp_recovery.service.service_last_result", side_effect=results.__getitem__),
+        patch("pistomp_recovery.service.first_onfailure_unit", return_value="mod-host"),
+        patch("pistomp_recovery.service.service_journal", side_effect=_log_named),
+    ):
+        info = diagnose_crash()
+    assert info.boot_mode is BootMode.CRASH_RECOVERY
+    assert info.failed_service == "mod-host"
+    assert info.crash_log == "mod-host log"
+
+
+def test_diagnose_crash_keeps_the_result_when_the_journal_names_nothing() -> None:
+    results = {
+        "jack": "success",
+        "mod-host": "exit-code",
+        "mod-ui": "success",
+        "mod-ala-pi-stomp": "success",
+    }
+    with (
+        patch("pistomp_recovery.service.service_status", return_value="active"),
+        patch("pistomp_recovery.service.service_last_result", side_effect=results.__getitem__),
+        patch("pistomp_recovery.service.service_journal", return_value="log"),
+    ):
+        info = diagnose_crash()
+    assert info.failed_service == "mod-host"

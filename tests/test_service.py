@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Iterator
 from unittest.mock import patch
+
+import pytest
 
 from pistomp_recovery.service import (
     BootMode,
@@ -15,9 +16,14 @@ from pistomp_recovery.service import (
     diagnose_services,
     get_boot_mode,
     is_crash_result,
-    recent_onfailure_units,
     restart_jack,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_journal_triggers() -> Iterator[None]:
+    with patch("pistomp_recovery.service.first_onfailure_unit", return_value=None):
+        yield
 
 # ---------------------------------------------------------------------------
 # is_crash_result
@@ -229,68 +235,53 @@ def test_get_boot_mode_user_recovery_when_all_clean() -> None:
     with (
         patch("pistomp_recovery.service.service_status", return_value="inactive"),
         patch("pistomp_recovery.service.service_last_result", return_value="success"),
-        patch("pistomp_recovery.service.recent_onfailure_units", return_value=[]),
     ):
         assert get_boot_mode() == BootMode.USER_RECOVERY
 
 
 # ---------------------------------------------------------------------------
-# diagnose_crash: systemd's OnFailure= log line
+# diagnose_crash
 # ---------------------------------------------------------------------------
 
 
-@contextmanager
-def _all_clean(triggered: list[str]) -> Generator[None, None, None]:
+def _log_named(name: str, lines: int = 10) -> str:
+    return f"{name} log"
+
+
+def test_diagnose_crash_names_the_unit_that_failed_first() -> None:
+    """mod-host crashed and restarted (Result reset); mod-ui, stopped mid-start, kept 'signal'."""
+    results = {
+        "jack": "success",
+        "mod-host": "success",
+        "mod-ui": "signal",
+        "mod-ala-pi-stomp": "success",
+    }
     with (
         patch("pistomp_recovery.service.service_status", return_value="active"),
-        patch("pistomp_recovery.service.service_last_result", return_value="success"),
-        patch("pistomp_recovery.service.service_journal", return_value="jack log"),
-        patch("pistomp_recovery.service.recent_onfailure_units", return_value=triggered),
+        patch("pistomp_recovery.service.service_last_result", side_effect=results.__getitem__),
+        patch("pistomp_recovery.service.first_onfailure_unit", return_value="mod-host"),
+        patch("pistomp_recovery.service.service_journal", side_effect=_log_named),
     ):
-        yield
-
-
-def test_diagnose_crash_uses_the_onfailure_line_after_an_auto_restart() -> None:
-    """Restart=always has already reset Result; systemd's log line still names the crash."""
-    with _all_clean(["jack"]):
         info = diagnose_crash()
-    assert info.boot_mode == BootMode.CRASH_RECOVERY
-    assert info.failed_service == "jack"
-    assert info.crash_log == "jack log"
+    assert info.boot_mode is BootMode.CRASH_RECOVERY
+    assert info.failed_service == "mod-host"
+    assert info.crash_log == "mod-host log"
 
 
-def test_diagnose_crash_without_a_trigger_is_user_recovery() -> None:
-    with _all_clean([]):
-        assert diagnose_crash().boot_mode == BootMode.USER_RECOVERY
-
-
-def test_diagnose_crash_prefers_a_crash_it_can_see() -> None:
-    def _result(svc: str) -> str:
-        return "exit-code" if svc == "mod-ui" else "success"
-
+def test_diagnose_crash_keeps_the_result_when_the_journal_names_nothing() -> None:
+    results = {
+        "jack": "success",
+        "mod-host": "exit-code",
+        "mod-ui": "success",
+        "mod-ala-pi-stomp": "success",
+    }
     with (
-        patch("pistomp_recovery.service.service_status", return_value="inactive"),
-        patch("pistomp_recovery.service.service_last_result", side_effect=_result),
-        patch("pistomp_recovery.service.service_journal", return_value=""),
-        patch("pistomp_recovery.service.recent_onfailure_units", return_value=["jack"]),
+        patch("pistomp_recovery.service.service_status", return_value="active"),
+        patch("pistomp_recovery.service.service_last_result", side_effect=results.__getitem__),
+        patch("pistomp_recovery.service.service_journal", return_value="log"),
     ):
-        assert diagnose_crash().failed_service == "mod-ui"
-
-
-def test_recent_onfailure_units_reads_systemds_line() -> None:
-    log = (
-        "Starting jack.service - JACK2 Audio Server...\n"
-        "mod-ala-pi-stomp.service: Triggering OnFailure= dependencies.\n"
-        "jack.service: Triggering OnFailure= dependencies.\n"
-        "crashy.service: Triggering OnFailure= dependencies.\n"
-    )
-    done = subprocess.CompletedProcess(["journalctl"], 0, log, "")
-    with patch("pistomp_recovery.service.subprocess.run", return_value=done) as run:
-        assert recent_onfailure_units(["jack", "mod-host", "mod-ala-pi-stomp"]) == [
-            "jack",
-            "mod-ala-pi-stomp",
-        ]
-    assert run.call_args.args[0][-6:] == ["-u", "jack", "-u", "mod-host", "-u", "mod-ala-pi-stomp"]
+        info = diagnose_crash()
+    assert info.failed_service == "mod-host"
 
 
 # ---------------------------------------------------------------------------

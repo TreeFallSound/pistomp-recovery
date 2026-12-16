@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 
 logger = logging.getLogger(__name__)
@@ -43,3 +44,26 @@ def service_journal(name: str, lines: int = 10) -> str:
         logger.warning("journalctl failed for %s: %s", name, result.stderr.strip())
         return ""
     return result.stdout.strip()
+
+
+_ONFAILURE = re.compile(r"^(\S+)\.service: Triggering OnFailure= dependencies", re.M)
+
+
+def first_onfailure_unit(services: list[str], since: str = "-60s") -> str | None:
+    """The unit in ``services`` that triggered ``OnFailure=`` first within ``since``.
+
+    A unit that Restart= brought back has its Result reset to success, but a
+    dependent stopped while it was still starting keeps a failed one. systemd's
+    log names the unit that failed first.
+    """
+    args = ["sudo", "journalctl", "-b", "--since", since, "--no-pager", "--output=cat"]
+    for svc in services:
+        args += ["-u", f"{svc}.service"]
+    result: subprocess.CompletedProcess[str] = subprocess.run(args, capture_output=True, text=True)
+    if result.returncode != 0:
+        logger.warning("journalctl failed: %s", result.stderr.strip())
+        return None
+    for match in _ONFAILURE.finditer(result.stdout):
+        if match.group(1) in services:
+            return match.group(1)
+    return None

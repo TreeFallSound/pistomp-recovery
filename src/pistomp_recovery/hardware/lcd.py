@@ -5,7 +5,7 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, cast
 
 import numpy
 
@@ -30,6 +30,38 @@ def _read_spidev_bufsiz() -> int:
 
 SPIDEV_BUFSIZ: int = _read_spidev_bufsiz()
 
+
+
+class _Pin(Protocol):
+    id: int
+
+
+class _DigitalInOut(Protocol):
+    _pin: _Pin
+
+    def deinit(self) -> None: ...
+
+
+def _free_line(dio: _DigitalInOut) -> None:
+    """Release a Blinka pin's GPIO line now, not at process exit.
+
+    Blinka's deinit() only drops its Pin object: the line stays claimed until the
+    process exits, and lcd-splash cannot claim it.
+    """
+    pin = dio._pin  # pyright: ignore[reportPrivateUsage]
+    backend = type(pin).__module__
+    if backend.endswith(".rpi_gpio_pin"):  # Pi 1-4
+        from RPi import GPIO  # type: ignore[import-untyped]
+
+        GPIO.cleanup(pin.id)
+    elif backend.endswith(".lgpio_pin"):  # Pi 5
+        import lgpio  # type: ignore[import-untyped]
+        from adafruit_blinka.microcontroller.generic_linux.lgpio_pin import (  # type: ignore[import-untyped]
+            CHIP,
+        )
+
+        lgpio.gpio_free(CHIP, pin.id)
+    dio.deinit()
 
 class LcdSpi:
     """ILI9341 SPI LCD driver, ported from ``../pi-stomp/uilib/lcd_ili9341.py``.
@@ -234,18 +266,15 @@ class LcdSpi:
 
     def cleanup(self) -> None:
         """Release GPIO pins so the next process (lcd-splash) can claim them."""
-        if self._cs_pin is not None:
+        for pin in (self._cs_pin, self._dc_pin):
+            if pin is None:
+                continue
             try:
-                self._cs_pin.deinit()  # type: ignore[union-attr]
+                _free_line(cast(_DigitalInOut, pin))
             except Exception:
-                pass
-            self._cs_pin = None
-        if self._dc_pin is not None:
-            try:
-                self._dc_pin.deinit()  # type: ignore[union-attr]
-            except Exception:
-                pass
-            self._dc_pin = None
+                logger.warning("Could not release GPIO line", exc_info=True)
+        self._cs_pin = None
+        self._dc_pin = None
         self._disp = None
 
     def clear(self) -> None:

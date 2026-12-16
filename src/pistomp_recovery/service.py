@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import logging
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from pathlib import Path
 
 from pistomp_recovery.constants import pistomp_services
-from pistomp_recovery.packages.health import service_journal, service_last_result, service_status
+from pistomp_recovery.packages.health import (
+    first_onfailure_unit,
+    service_journal,
+    service_last_result,
+    service_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +51,13 @@ class CrashInfo:
 def diagnose_crash() -> CrashInfo:
     """Determine why recovery was triggered."""
     chain: list[str] = ["jack", "mod-host", "mod-ui", "mod-ala-pi-stomp"]
-    return diagnose_services(chain)
+    info = diagnose_services(chain)
+    first = first_onfailure_unit(chain)
+    if first is None or first == info.failed_service:
+        return info
+    log = service_journal(first, lines=100)
+    return replace(info, boot_mode=BootMode.CRASH_RECOVERY, failed_service=first,
+                   crash_log=log, crash_log_full=log)
 
 
 def _service_crashed(state: str, result: str) -> bool:

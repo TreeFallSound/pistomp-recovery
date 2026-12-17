@@ -26,8 +26,12 @@ from pistomp_recovery.backends import (
     ServiceBackend,
 )
 from pistomp_recovery.constants import (
+    AUDIO_SELECT,
     BOOT_FIRMWARE_DIR,
     DOMAIN_FACETS,
+    HAT_STATES_DIR,
+    JACK_CARD_CACHE,
+    JACK_DEFAULTS,
     PISTOMP_APT_ORIGIN,
     PISTOMP_APT_SOURCE,
     services_for_packages,
@@ -345,6 +349,37 @@ class RealDataBackend(DataBackend):
             logger.warning("Could not write %s for audio-card change", config, exc_info=True)
             return False
         return True
+
+    def external_audio_device(self) -> str | None:
+        if not Path(AUDIO_SELECT).exists():
+            return None
+        try:
+            jack = Path(JACK_DEFAULTS).read_text()
+            states = [p.read_text() for p in Path(HAT_STATES_DIR).glob("*.state")]
+        except OSError:
+            logger.debug("Could not read the audio device", exc_info=True)
+            return None
+        card_id = audio_card.external_device(jack, audio_card.hat_ids(states))
+        if card_id is None:
+            return None
+        try:
+            lines = (Path(JACK_CARD_CACHE) / card_id).read_text().splitlines()
+        except OSError:
+            return card_id
+        cached = dict(line.split("=", 1) for line in lines if "=" in line)
+        return cached.get("NAME") or card_id
+
+    def reset_audio_to_hat(self) -> bool:
+        proc = subprocess.run(
+            ["sudo", "-n", AUDIO_SELECT, "reset"], capture_output=True, text=True
+        )
+        if proc.returncode != 0:
+            logger.warning(
+                "pistomp-audio-select reset failed (rc=%d): %s",
+                proc.returncode,
+                proc.stderr.strip(),
+            )
+        return proc.returncode == 0
 
     def apt_channel(self) -> str | None:
         if not isinstance(self._manager, AptManager):

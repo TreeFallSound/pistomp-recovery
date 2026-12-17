@@ -52,6 +52,13 @@ AUDIO_CARD_OVERLAYS: tuple[str, ...] = (
 # Seeds /var/lib/alsa/asound.state for an overlay. Shipped by pistomp-audio
 # (>= 1.1.0-1); see docs/configure-audio-service-plan.md in pi-gen-pistomp.
 SEED_SCRIPT: str = "/usr/lib/pistomp/alsa/seed.sh"
+# pistomp-audio (>= 1.1.0-4~pre3): the one writer of JACK_DEVICE.
+AUDIO_SELECT: str = "/usr/sbin/pistomp-audio-select"
+JACK_DEFAULTS: str = "/etc/default/jack"
+# jack2-pistomp's jack-prep: one file per external card it has opened, with NAME=.
+JACK_CARD_CACHE: str = "/var/lib/pistomp-jack"
+# pistomp-audio's known-good mixer states; one state.<id> section per supported HAT.
+HAT_STATES_DIR: str = "/usr/lib/pistomp/alsa"
 ALSA_STATE_FILE: str = "/var/lib/alsa/asound.state"
 
 LCD_WIDTH: int = 320

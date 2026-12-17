@@ -156,8 +156,20 @@ def start_main_app() -> bool:
 
 
 def restart_jack() -> bool:
-    """Restart the JACK audio server."""
+    """Restart the JACK audio server.
+
+    A plain stop blocks on a dead ALSA driver, so jack gets SIGKILL first, but only when
+    its unit counts SIGKILL as success (jack2-pistomp 1.9.22-9 and later); on an older
+    unit the kill would start recovery through OnFailure=.
+    """
     logger.info("Restarting jack")
+    success = subprocess.run(
+        ["systemctl", "show", "jack", "-p", "SuccessExitStatus", "--value"],
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    if "KILL" in success or "SIGKILL" in success:
+        subprocess.run(["sudo", "systemctl", "kill", "-s", "KILL", "jack"], check=False)
     result: subprocess.CompletedProcess[str] = subprocess.run(
         ["sudo", "systemctl", "restart", "jack"],
         capture_output=True,

@@ -189,6 +189,72 @@ def test_audio_card_submenu_renders(
     ]
 
 
+def test_audio_card_submenu_on_an_external_card(
+    recovery_app: AppHarness, fake_data: FakeDataBackend, snapshot: Callable[..., None]
+) -> None:
+    """On an external interface the Audio row names it, and its submenu offers the HAT."""
+    fake_data.set_audio_card("iqaudio-codec")
+    fake_data._external_audio = "Steinberg UR22C"
+    harness = recovery_app
+    harness.app._screen_stack.clear()
+    harness.app._show_main_menu()
+    harness.inject()
+    assert "Audio: Steinberg UR22C" in harness.nav_labels()
+    harness.select("Audio:")
+    snapshot()
+
+    assert harness.nav_labels() == [
+        ICON_BACK,
+        "Reset to internal audio",
+        "audioinjector-wm8731-audio",
+        "iqaudio-codec",
+        "hifiberry-dacplusadc",
+    ]
+
+
+def test_reset_audio_to_hat_resumes_the_main_app(
+    recovery_app: AppHarness,
+    fake_data: FakeDataBackend,
+    fake_services: FakeServiceBackend,
+    snapshot: Callable[..., None],
+) -> None:
+    fake_data.set_audio_card("iqaudio-codec")
+    fake_data._external_audio = "Steinberg UR22C"
+    harness = recovery_app
+    harness.app._screen_stack.clear()
+    harness.app._show_main_menu()
+    harness.inject()
+    harness.select("Audio:")
+    harness.select("Reset to internal audio")
+    snapshot("confirm")
+
+    harness.inject(InputEvent.RIGHT, InputEvent.CLICK)  # focus Yes, confirm
+    assert fake_data._audio_resets == 1
+    assert fake_services.calls[-1] == "start_main_app"
+
+
+def test_reset_audio_to_hat_failure(
+    recovery_app: AppHarness,
+    fake_data: FakeDataBackend,
+    fake_services: FakeServiceBackend,
+    snapshot: Callable[..., None],
+) -> None:
+    fake_data.set_audio_card("iqaudio-codec")
+    fake_data._audio_reset_success = False
+    fake_data._external_audio = "Steinberg UR22C"
+    harness = recovery_app
+    harness.app._screen_stack.clear()
+    harness.app._show_main_menu()
+    harness.inject()
+    harness.select("Audio:")
+    harness.select("Reset to internal audio")
+    harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
+    snapshot("failed")
+
+    assert fake_data._audio_resets == 1
+    assert "start_main_app" not in fake_services.calls
+
+
 def test_audio_card_confirm_reboots(
     recovery_app: AppHarness,
     fake_data: FakeDataBackend,

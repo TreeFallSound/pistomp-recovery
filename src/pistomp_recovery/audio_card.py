@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 from pistomp_recovery.constants import AUDIO_CARD_OVERLAYS
 
@@ -57,3 +58,25 @@ def select_card(text: str, selected: str) -> str | None:
             body = _set_enabled(body, name == selected)
         lines.append(body + ending)
     return "".join(lines) if found else None
+
+
+_JACK_DEVICE_RE = re.compile(
+    r"""^\s*JACK_DEVICE=(["']?)hw:(?:CARD=)?([A-Za-z_][A-Za-z0-9_]*)(?:,[^"'\s]*)?\1\s*$""", re.M
+)
+_HAT_ID_RE = re.compile(r"^state\.([A-Za-z0-9_]+) ", re.M)
+
+
+def hat_ids(states: Iterable[str]) -> set[str]:
+    """Card ids of the supported HATs, from the text of pistomp-audio's state files."""
+    return {card_id for text in states for card_id in _HAT_ID_RE.findall(text)}
+
+
+def external_device(jack_defaults: str, hats: set[str]) -> str | None:
+    """The card id that ``JACK_DEVICE`` names when it is an external interface.
+
+    ``hw:0`` and a HAT named by id are the HAT, so they give None.
+    """
+    match = _JACK_DEVICE_RE.search(jack_defaults)
+    if match is None or match.group(2) in hats:
+        return None
+    return match.group(2)

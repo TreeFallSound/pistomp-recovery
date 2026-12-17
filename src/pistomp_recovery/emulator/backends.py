@@ -311,6 +311,13 @@ class EmulatorDataBackend(DataBackend):
             return None
         return audio_card.active_card(text)
 
+    def external_audio_device(self) -> str | None:
+        return None
+
+    def reset_audio_to_hat(self) -> bool:
+        logger.info("Reset to internal audio (emulated)")
+        return True
+
     def change_audio_card(self, name: str) -> bool:
         config = self._system_dir / "config.txt"
         try:

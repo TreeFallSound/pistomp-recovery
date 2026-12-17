@@ -273,7 +273,7 @@ class RecoveryAppCore:
         unverified: tuple[str, ...] = (),
     ) -> list[Row]:
         services = self._backends.services
-        card = self._backends.data.audio_card()
+        card = self._backends.data.external_audio_device() or self._backends.data.audio_card()
         rows: list[Row] = [
             Row(
                 (
@@ -347,7 +347,22 @@ class RecoveryAppCore:
         self._push_menu("Unverified Packages", rows, back=True)
 
     def _show_audio_card_menu(self) -> None:
-        rows: list[Row] = [
+        rows: list[Row] = []
+        external = self._backends.data.external_audio_device()
+        if external:
+            rows += [
+                Row(
+                    (
+                        Target(
+                            "Reset to internal audio",
+                            self._reset_audio_to_hat,
+                            confirm=f"Switch from {external} to internal audio now?",
+                        ),
+                    )
+                ),
+                Row(prefix="---", separator=True),
+            ]
+        rows += [
             Row(
                 (
                     Target(
@@ -360,6 +375,17 @@ class RecoveryAppCore:
             for name in AUDIO_CARD_OVERLAYS
         ]
         self._push_menu("Audio Card", rows, back=True)
+
+    def _reset_audio_to_hat(self) -> None:
+        if self._backends.data.reset_audio_to_hat():
+            self._resume_main_app()
+            return
+        rows: list[Row] = [
+            Row(prefix="Could not reset audio."),
+            Row(prefix=""),
+            Row((Target("BACK", self.pop_screen),)),
+        ]
+        self._push_menu("Reset Audio Failed", rows, back=True)
 
     def _switch_audio_card(self, name: str) -> None:
         if self._backends.data.change_audio_card(name):

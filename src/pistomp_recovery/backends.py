@@ -167,6 +167,19 @@ class DataBackend(Protocol):
         """
         ...
 
+    def external_audio_device(self) -> str | None:
+        """The external interface ``JACK_DEVICE`` selects, by name, when
+        ``pistomp-audio-select`` can reset it to the HAT; None when the HAT is selected
+        or pistomp-audio has no helper.
+        """
+        ...
+
+    def reset_audio_to_hat(self) -> bool:
+        """Point jack at the HAT (``pistomp-audio-select reset``) and restart it.
+        Returns True on success; the caller then resumes the main app.
+        """
+        ...
+
     def apt_channel(self) -> str | None:
         """The pistomp apt channel the device follows (``stable``/``testing``/
         ``unstable``), or None when it has no pistomp apt source to change.

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Iterator
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ from pistomp_recovery.service import (
     diagnose_services,
     get_boot_mode,
     is_crash_result,
+    restart_jack,
 )
 
 
@@ -280,3 +282,32 @@ def test_diagnose_crash_keeps_the_result_when_the_journal_names_nothing() -> Non
     ):
         info = diagnose_crash()
     assert info.failed_service == "mod-host"
+
+
+# ---------------------------------------------------------------------------
+# restart_jack
+# ---------------------------------------------------------------------------
+
+
+def _restart_calls(success_exit_status: str) -> list[list[str]]:
+    calls: list[list[str]] = []
+
+    def _run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        out = success_exit_status if args[:2] == ["systemctl", "show"] else ""
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    with patch("pistomp_recovery.service.subprocess.run", side_effect=_run):
+        assert restart_jack()
+    return [c for c in calls if c[0] == "sudo"]
+
+
+def test_restart_jack_kills_first_when_the_unit_allows_it() -> None:
+    assert _restart_calls("KILL\n") == [
+        ["sudo", "systemctl", "kill", "-s", "KILL", "jack"],
+        ["sudo", "systemctl", "restart", "jack"],
+    ]
+
+
+def test_restart_jack_on_an_old_unit_does_not_kill() -> None:
+    assert _restart_calls("\n") == [["sudo", "systemctl", "restart", "jack"]]

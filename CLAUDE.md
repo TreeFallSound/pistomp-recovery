@@ -12,13 +12,13 @@ This service lives in an ecosystem of sibling repos:
 
 | Repo | Role |
 |------|------|
-| `../pi-gen-pistomp` | Builds the Debian (Raspberry Pi OS Trixie) OS image. Owns the `.deb` packaging under `debpkgs/pistomp-recovery/` (the service file lives there too), the image-build factory-ref seeding, and the OTA apt-repo tooling. Only currently exercised deployment target. |
+| `../pi-gen-pistomp` | Builds the Debian (Raspberry Pi OS Trixie) OS image. Consumes this repo as the `debpkgs/pistomp-recovery` submodule (this repo owns the `.deb` packaging under `debian/` and the service file), and owns the image-build factory-ref seeding and OTA apt-repo tooling. Only currently exercised deployment target. |
 | `../pi-stomp` | The main app (Python). Owns the LCD/encoders/pedalboards in normal operation. `mod-ala-pi-stomp.service` conflicts with ours. |
 | `../mod-ui` | Web UI (Tornado) that talks to mod-host over TCP. |
 
 > When a change could live in either repo, prefer making it here and keep `../pi-stomp` edits minimal.
 >
-> **Packaging lives in `../pi-gen-pistomp`.** This repo intentionally has no `PKGBUILD`, `.deb` `debian/` tree, or service file anymore — it is deployment-agnostic source. The only deployment target we exercise today is Debian via `pi-gen-pistomp`; `PacmanManager` remains for Arch as a runtime code path, but nothing in-repo builds an Arch package.
+> **Debian packaging lives here.** The `.deb` `debian/` tree and systemd service file live at the repo root; `pi-gen-pistomp` pins this repo as the `debpkgs/pistomp-recovery` submodule and builds it with the default Debian recipe. `PacmanManager` remains for Arch as a runtime code path, but nothing in-repo builds an Arch package.
 
 ### Running and deploying on pi-Stomp! OS
 
@@ -30,7 +30,7 @@ There is an apt repository hosted at https://sastraxi.github.io/pi-gen-pistomp/ 
 |------|---------|
 | `/opt/pistomp/venvs/pistomp-recovery/` | Python venv (`--system-site-packages`), built by the `.deb` packaging |
 | `…/venvs/pistomp-recovery/lib/python3.X/site-packages/pistomp_recovery/` | The installed package (a plain copy, **not** editable) |
-| `/usr/lib/systemd/system/pistomp-recovery.service` | Service unit (`Conflicts=mod-ala-pi-stomp`); source of truth is `../pi-gen-pistomp/debpkgs/pistomp-recovery/debian/pistomp-recovery.pistomp-recovery.service` |
+| `/usr/lib/systemd/system/pistomp-recovery.service` | Service unit (`Conflicts=mod-ala-pi-stomp`); source of truth is `debian/pistomp-recovery.pistomp-recovery.service` in this repo |
 | `/home/pistomp/data/config/` | Live config files the `config` facet versions |
 | `/home/pistomp/data/.pedalboards/` | Pedalboard bundles the `pedalboards` facet versions; `git config pistomp.factory-ref` is set here at image-build time |
 | `/home/pistomp/.pistomp-recovery/` | Recovery's git repos + `packages.stamp` |
@@ -59,7 +59,7 @@ ssh pistomp@pistomp.local 'sudo systemctl restart pistomp-recovery'
 
 (Match `python3.13` to the device's system Python.) Caveats: this only updates `.py` files — a **new dependency** in `pyproject.toml` is *not* installed this way (verify it's already importable in the venv, e.g. via `--system-site-packages`, or do a full build). The service file and `.deb` metadata aren't covered either. And it's a throwaway: the next `apt upgrade` or package rebuild overwrites it.
 
-**2. Build + install the `.deb` (proper).** Packaging is owned by `../pi-gen-pistomp` — see that repo's `debpkgs/pistomp-recovery/build.sh`, `scripts/fetch-packages.sh`, and `docs/OTA.md` for the full pipeline (`dpkg-buildpackage` → cache → image install, plus the GitHub Pages apt-repo for OTA). Run the build from `pi-gen-pistomp`; don't replicate it here.
+**2. Build + install the `.deb` (proper).** Packaging lives in this repo under `debian/`; see `../pi-gen-pistomp/docs/OTA.md` for the pipeline (`dpkg-buildpackage` → cache → image install, plus the GitHub Pages apt-repo for OTA). Build via `pi-gen-pistomp` (`./build-package-docker.sh pistomp-recovery`).
 
 ## Tests
 
@@ -158,7 +158,7 @@ Both use a `device` working branch. The root menu's Checkpoint/Factory/Updates r
 - `emulator/bootstrap.py` — `EmulatorApp`, the `pistomp-recovery-emulator` entry point
 - `emulator/window.py`, `controls.py`, `lcd_pygame.py` — window event loop, fake encoder/input
 
-**Packaging** — owned by `../pi-gen-pistomp/debpkgs/pistomp-recovery/` (`.deb` build, service unit, changelog). No packaging artifacts live in this repo.
+**Packaging** — `debian/` at this repo root (`.deb` build, service unit, changelog).
 
 ## Design Principles
 

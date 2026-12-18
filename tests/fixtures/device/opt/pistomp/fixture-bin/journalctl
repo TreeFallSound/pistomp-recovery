@@ -1,0 +1,13 @@
+#!/bin/sh
+# Fixture journalctl: serves captured journal output per unit.
+base="$(dirname "$0")/../fixture-apt/journal"
+unit=""
+prev=""
+for a in "$@"; do
+  case "$a" in *.service) unit="${a%.service}" ;; esac
+  [ "$prev" = "-u" ] && unit="$a"
+  prev="$a"
+done
+if [ -f "$base/$unit.log" ]; then cat "$base/$unit.log"; exit 0; fi
+if [ -f "$base/_boot.log" ]; then cat "$base/_boot.log"; exit 0; fi
+exit 1

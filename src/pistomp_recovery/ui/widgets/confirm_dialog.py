@@ -2,80 +2,61 @@ from __future__ import annotations
 
 from typing import Callable
 
-import pygame
+from pistomp_recovery.ui.colors import ColorName
+from pistomp_recovery.ui.grid import COLS, ROWS, Canvas
+from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 
-from pistomp_recovery.constants import LCD_HEIGHT, LCD_WIDTH
-from pistomp_recovery.ui.colors import COLORS, ColorName
-from pistomp_recovery.ui.fonts import TEXT_DY, cell_size, get_font, text_width
-from pistomp_recovery.ui.widgets.misc import InputEvent
-
-_MAX_W: int = 304
-_AIM_W: int = 224
-_PAD: int = 8
-_BORDER: int = 4
+_AIM_COLS: int = 27
+_MAX_COLS: int = 38
+_MIN_COLS: int = 20
 
 
 class ConfirmDialog:
-    """Modal overlay rendered in the QBASIC style.
+    """Modal DOS-style dialog: opaque double-line box with a drop shadow.
 
-    With ``on_cancel`` set, shows a No/Yes choice: encoder rotates between
-    the two and click activates the focused one.  With ``on_cancel=None``,
-    shows a single centered "OK" button and only accepts CLICK — used for
-    informational dialogs that have no meaningful "no" answer.
-
-    Text is word-wrapped aiming for ``_AIM_W`` box width, but the box
-    expands to fit the longest line (capped at ``_MAX_W``) so single-word
-    pedalboard names don't wrap unnecessarily.  Height auto-sizes to
-    content with the button(s) flush below the text.  The focused choice
-    is drawn in reverse video.  Intercepts all input until dismissed.
+    Text is word-wrapped in columns; the box grows to fit the longest line up
+    to ``_MAX_COLS``. The focused button is reverse video. With
+    ``on_cancel=None`` it shows a single OK button. Intercepts all input until
+    dismissed.
     """
 
     def __init__(
         self,
-        surface: pygame.Surface,
         title: str,
         on_confirm: Callable[[], None],
         on_cancel: Callable[[], None] | None,
     ) -> None:
-        self._surface: pygame.Surface = surface
         self._title: str = title
         self._on_confirm: Callable[[], None] = on_confirm
         self._on_cancel: Callable[[], None] | None = on_cancel
         self._confirmed: bool = False
         self._lines: list[str] = []
-        self._width: int = _AIM_W
+        self._width: int = _AIM_COLS
         self._wrap()
 
     def _wrap(self) -> None:
-        cw: int = cell_size()[0]
-        aim_chars: int = (_AIM_W - _PAD * 2 - _BORDER * 2) // cw
-        self._lines = []
+        inner: int = _AIM_COLS - 4
+        lines: list[str] = []
         for paragraph in self._title.split("\n"):
-            words: list[str] = paragraph.split(" ")
+            words = paragraph.split(" ")
             line: list[str] = []
             for word in words:
-                if sum(len(w) for w in line) + len(line) + len(word) > aim_chars:
-                    self._lines.append(" ".join(line))
+                if line and sum(len(w) for w in line) + len(line) + len(word) > inner:
+                    lines.append(" ".join(line))
                     line = [word]
                 else:
                     line.append(word)
-            if line:
-                self._lines.append(" ".join(line))
-        if not self._lines:
-            self._lines = [""]
+            lines.append(" ".join(line))
+        self._lines = lines or [""]
+        longest: int = max(len(line) for line in self._lines)
+        self._width = max(_MIN_COLS, min(_MAX_COLS, max(_AIM_COLS, longest + 4)))
 
-        longest: int = max(len(line) for line in self._lines) if self._lines else 0
-        needed: int = longest * cw + _PAD * 2 + _BORDER * 2
-        self._width = min(_MAX_W, max(_AIM_W, needed))
-
-    def _height(self) -> int:
-        ch: int = cell_size()[1]
-        n: int = len(self._lines)
-        return _PAD * 2 + _BORDER * 2 + ch * n + ch * 2
+    def _rect(self) -> Box:
+        h: int = len(self._lines) + 4
+        return Box((COLS - self._width) // 2, (ROWS - h) // 2, self._width, h)
 
     def handle_event(self, event: InputEvent) -> bool:
         if self._on_cancel is None:
-            # Informational dialog: only CLICK dismisses (runs on_confirm).
             if event == InputEvent.CLICK:
                 self._on_confirm()
                 return True
@@ -91,50 +72,33 @@ class ConfirmDialog:
             return True
         return False
 
-    def draw(self) -> None:
-        overlay: pygame.Surface = pygame.Surface(
-            (LCD_WIDTH, LCD_HEIGHT), pygame.SRCALPHA
-        )
-        overlay.fill(COLORS["overlay"])
-        self._surface.blit(overlay, (0, 0))
+    def draw(self, canvas: Canvas) -> None:
+        r = self._rect()
+        canvas.shadow(r)
+        canvas.fill(r, " ", "text", "bg")
+        canvas.frame(r, "text", "bg", style="double")
 
-        ch: int = cell_size()[1]
-        h: int = self._height()
-        w: int = self._width
-        x: int = (LCD_WIDTH - w) // 2
-        y: int = (LCD_HEIGHT - h) // 2
-        rect: pygame.Rect = pygame.Rect(x, y, w, h)
-        self._surface.fill(COLORS["bg"], rect)
-        pygame.draw.rect(self._surface, COLORS["text"], rect, width=1)
-        pygame.draw.rect(
-            self._surface, COLORS["text"],
-            pygame.Rect(x + 2, y + 2, w - 4, h - 4), width=1,
-        )
+        body = Box(r.x + 2, r.y + 1, r.w - 4, len(self._lines))
+        for i, line in enumerate(self._lines):
+            canvas.text(Box(body.x, body.y + i, body.w, 1), line, "text", h="center")
 
-        font = get_font()
-        line_y: int = y + _PAD + _BORDER
-        for line in self._lines:
-            surf: pygame.Surface = font.render(line, True, COLORS["text"])
-            self._surface.blit(
-                surf, (LCD_WIDTH // 2 - surf.get_width() // 2, line_y + TEXT_DY)
-            )
-            line_y += ch
-
-        btn_y: int = y + h - _PAD - _BORDER - ch
+        btn_y = r.bottom - 2
         if self._on_cancel is None:
-            self._draw_button("OK", LCD_WIDTH // 2, btn_y, True)
+            self._draw_button(canvas, r, "OK", COLS // 2, btn_y, True)
         else:
-            self._draw_button("No", LCD_WIDTH // 2 - w // 4, btn_y, not self._confirmed)
-            self._draw_button("Yes", LCD_WIDTH // 2 + w // 4, btn_y, self._confirmed)
+            self._draw_button(canvas, r, "No", r.x + r.w // 4, btn_y, not self._confirmed)
+            self._draw_button(canvas, r, "Yes", r.x + 3 * r.w // 4, btn_y, self._confirmed)
 
-    def _draw_button(self, label: str, cx: int, y: int, selected: bool) -> None:
-        cw, ch = cell_size()
-        font = get_font()
-        t_w: int = text_width(label)
-        x: int = cx - t_w // 2
+    @staticmethod
+    def _draw_button(
+        canvas: Canvas, box: Box, label: str, cx: int, y: int, selected: bool
+    ) -> None:
+        button = Box(cx - len(label) // 2 - 1, y, len(label) + 2, 1)
+        if button.x < box.x + 1:
+            button = Box(box.x + 1, y, button.w, 1)
+        elif button.right > box.right - 1:
+            button = Box(box.right - 1 - button.w, y, button.w, 1)
         fg: ColorName = "sel_fg" if selected else "text"
-        if selected:
-            box: pygame.Rect = pygame.Rect(x - cw, y, t_w + cw * 2, ch)
-            self._surface.fill(COLORS["sel_bg"], box)
-        surf: pygame.Surface = font.render(label, True, COLORS[fg])
-        self._surface.blit(surf, (x, y + TEXT_DY))
+        bg: ColorName = "sel_bg" if selected else "bg"
+        canvas.fill(button, " ", fg, bg)
+        canvas.text(button, label, fg, h="center")

@@ -1,0 +1,22 @@
+
+
+
+
+      ╔═════════════════════════╗
+      ║      Reset jackdrc      ║
+      ║       to factory?       ║
+      ║                         ║
+      ║    No            Yes    ║
+      ╚═════════════════════════╝
+
+
+
+
+
+
+@5 33=shadow/shadow
+@6 33=shadow/shadow
+@7 33=shadow/shadow
+@8 10-13=sel_fg/sel_bg 33=shadow/shadow
+@9 33=shadow/shadow
+@10 7-33=shadow/shadow

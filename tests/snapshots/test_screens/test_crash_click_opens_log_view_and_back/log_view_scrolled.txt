@@ -1,0 +1,17 @@
+ Crash Log                       ← Back
+ root:Loading pedalboard info: Beths
+ :root:Failed to load pedalboard: Beths
+ back (most recent call last):
+ e 'modalapistomp.py', line 142
+ andler.load_pedalboard(name)
+ Error: invalid pedalboard format
+
+
+
+
+
+
+
+
+
+@0 0-31=title_fg/title_bg

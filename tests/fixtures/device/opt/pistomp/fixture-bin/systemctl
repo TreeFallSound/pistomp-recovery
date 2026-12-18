@@ -1,0 +1,26 @@
+#!/bin/sh
+# Fixture systemctl: answers is-active/show from opt/pistomp/fixture-state/,
+# defaulting to active/success; other verbs succeed silently.
+base="$(dirname "$0")/../fixture-state"
+cmd="$1"; shift
+state="" ; prop="Result"; unit=""
+for a in "$@"; do
+  case "$a" in
+    is-active|show) cmd="$a" ;;
+    --property=*) prop="${a#--property=}" ;;
+    -p) prev_p=1 ;;
+    *)
+      if [ "${prev_p:-}" = 1 ]; then prop="$a"; prev_p=0
+      elif [ -f "$base/$a.state" ]; then unit="$a"; fi ;;
+  esac
+done
+case "$cmd" in
+  is-active)
+    if [ -f "$base/$unit.state" ]; then cat "$base/$unit.state"; else echo active; fi ;;
+  show)
+    if [ "$prop" = "SuccessExitStatus" ]; then echo "KILL SIGKILL"; exit 0; fi
+    if [ -f "$base/$unit.$prop" ]; then cat "$base/$unit.$prop"; else
+      if [ "$prop" = "Result" ]; then echo success; fi
+    fi ;;
+  *) exit 0 ;;
+esac

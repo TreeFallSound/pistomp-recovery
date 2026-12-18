@@ -1,0 +1,11 @@
+bank: null
+bluetooth.known_devices:
+- address: D7:37:38:76:DB:CC
+  kind: midi
+  last_connected: 1797187412
+  name: EV-1-WL
+bypass: LEFT_RIGHT
+metronome.enabled: true
+metronome.level: 0.0
+tuner_mute: true
+welcome_seen: true

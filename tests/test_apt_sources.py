@@ -62,11 +62,13 @@ def test_restricted_update_keeps_other_sources_indexes(
     # sources are not part of the restricted run.
     import threading
 
+    from pistomp_recovery.device import DevicePaths
     from pistomp_recovery.packages import manager
 
-    _touch(tmp_path, "pistomp.list")
-    source = str(tmp_path / "pistomp.list")
-    monkeypatch.setattr("pistomp_recovery.constants.PISTOMP_APT_SOURCE", source)
+    paths = DevicePaths(tmp_path)
+    sources = tmp_path / "etc/apt/sources.list.d"
+    sources.mkdir(parents=True)
+    (sources / "pistomp.list").write_text("deb [arch=arm64] https://example/ trixie main\n")
     commands: list[list[str]] = []
 
     def fake_stream(cmd: list[str], *_: object) -> bool:
@@ -74,7 +76,7 @@ def test_restricted_update_keeps_other_sources_indexes(
         return True
 
     monkeypatch.setattr(manager, "_stream", fake_stream)
-    assert manager.AptManager().sync_db_restricted(lambda _: None, threading.Event())
+    assert manager.AptManager(paths).sync_db_restricted(lambda _: None, threading.Event())
 
     [cmd] = commands
     assert cmd[:3] == ["sudo", "apt-get", "update"]
@@ -90,12 +92,13 @@ def test_scoped_apt_leaves_the_shared_cache_alone(
     import subprocess
     import threading
 
+    from pistomp_recovery.device import DevicePaths
     from pistomp_recovery.packages import manager
 
-    _touch(tmp_path, "pistomp.list")
-    monkeypatch.setattr(
-        "pistomp_recovery.constants.PISTOMP_APT_SOURCE", str(tmp_path / "pistomp.list")
-    )
+    paths = DevicePaths(tmp_path)
+    sources = tmp_path / "etc/apt/sources.list.d"
+    sources.mkdir(parents=True)
+    (sources / "pistomp.list").write_text("deb [arch=arm64] https://example/ trixie main\n")
     commands: list[list[str]] = []
 
     def fake_stream(cmd: list[str], *_: object) -> bool:
@@ -108,7 +111,7 @@ def test_scoped_apt_leaves_the_shared_cache_alone(
 
     monkeypatch.setattr(manager, "_stream", fake_stream)
     monkeypatch.setattr(subprocess, "run", fake_run)
-    mgr = manager.AptManager()
+    mgr = manager.AptManager(paths)
     assert mgr.sync_db_restricted(lambda _: None, threading.Event())
     mgr.check_updates(("pi-stomp",))
 

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Fixture sudo: -n <cmd> runs <cmd> with the fixture PATH.
+[ "$1" = "-n" ] && shift
+exec "$@"

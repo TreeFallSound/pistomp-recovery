@@ -1,0 +1,18 @@
+ Config                          ← Back
+ settings.yml *                just now
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+@0 0-39=title_fg/title_bg
+@1 0-15=sel_fg/sel_bg 31-38=accent/bg

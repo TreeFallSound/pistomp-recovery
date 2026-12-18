@@ -2,16 +2,13 @@ from __future__ import annotations
 
 from typing import Callable
 
-import pygame
-
-from pistomp_recovery.constants import LCD_HEIGHT, LCD_WIDTH
-from pistomp_recovery.ui.colors import COLORS
-from pistomp_recovery.ui.fonts import TEXT_DY, cell_size, get_font, text_width
+from pistomp_recovery.ui.colors import ColorName
+from pistomp_recovery.ui.grid import COLS, ROWS, Canvas, Grid
 from pistomp_recovery.ui.screens import Screen
 from pistomp_recovery.ui.widgets.header import ICON_BACK, Header
 from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 
-_HSCROLL_STEP: int = 40
+_HSCROLL_STEP: int = 5  # columns
 
 
 class LogViewScreen(Screen):
@@ -23,11 +20,11 @@ class LogViewScreen(Screen):
 
     def __init__(
         self,
-        surface: pygame.Surface,
+        grid: Grid,
         lines: list[str],
         on_back: Callable[[], None],
     ) -> None:
-        super().__init__(surface)
+        super().__init__(grid)
         self._lines: list[str] = lines
         self._on_back: Callable[[], None] | None = on_back
         self._header: Header = Header("Crash Log", ICON_BACK)
@@ -37,66 +34,44 @@ class LogViewScreen(Screen):
         self._on_header: bool = False
 
     def draw(self, clip: Box | None = None) -> None:
-        if clip is None:
-            clip = Box(0, 0, LCD_WIDTH, LCD_HEIGHT)
-        self._surface.set_clip(clip.to_pygame_rect())
-        try:
-            self._surface.fill(COLORS["bg"])
-            self._header.draw(self._surface, icon_selected=self._on_header)
-            self._draw_lines()
-            self._draw_scrollbar()
-        finally:
-            self._surface.set_clip(None)
+        canvas: Canvas | None = Canvas(self._grid).clip_to(
+            clip if clip is not None else Box(0, 0, COLS, ROWS)
+        )
+        if canvas is None:
+            return
+        canvas.fill(Box(0, 0, COLS, ROWS), " ", "text", "bg")
+        self._header.draw(canvas, icon_selected=self._on_header)
+        self._draw_lines(canvas)
 
     def _content_top(self) -> int:
-        cw, ch = cell_size()
-        return ch + cw
+        return 1
 
     def _content_lines(self) -> int:
-        ch: int = cell_size()[1]
-        return max(1, (LCD_HEIGHT - self._content_top()) // ch)
+        return max(1, self._grid.rows - self._content_top())
 
-    def _draw_lines(self) -> None:
-        cw, ch = cell_size()
-        content_y0: int = self._content_top()
+    def _draw_lines(self, canvas: Canvas) -> None:
+        top: int = self._content_top()
         lines: int = self._content_lines()
         end: int = min(self._scroll + lines, len(self._lines))
-        font = get_font()
+        visible: int = COLS - 2
 
         for i in range(self._scroll, end):
-            y: int = content_y0 + (i - self._scroll) * ch
-            line: str = self._lines[i]
+            y: int = top + (i - self._scroll)
             selected: bool = i == self._sel and not self._on_header
-
             if selected:
-                self._surface.fill(
-                    COLORS["sel_bg"],
-                    pygame.Rect(0, y, LCD_WIDTH, ch),
-                )
-                color = COLORS["sel_fg"]
+                canvas.fill(Box(0, y, COLS - 1, 1), " ", "sel_fg", "sel_bg")
+                fg: ColorName = "sel_fg"
             else:
-                color = COLORS["text"]
+                fg = "text"
+            text = self._lines[i][self._hscroll : self._hscroll + visible]
+            canvas.text(Box(1, y, visible, 1), text, fg)
 
-            x: int = cw - self._hscroll
-            surf = font.render(line, True, color)
-            self._surface.blit(surf, (x, y + TEXT_DY))
-
-    def _draw_scrollbar(self) -> None:
-        lines: int = self._content_lines()
-        total: int = len(self._lines)
-        if total <= lines:
-            return
-        ch: int = cell_size()[1]
-        content_y0: int = self._content_top()
-        track_h: int = lines * ch
-        bar_h: int = max(ch, track_h * lines // total)
-        max_off: int = max(1, total - lines)
-        bar_y: int = content_y0 + (track_h - bar_h) * self._scroll // max_off
-        self._surface.fill(
-            COLORS["text_dim"], pygame.Rect(LCD_WIDTH - 2, bar_y, 2, bar_h)
+        canvas.scrollbar(
+            Box(COLS - 1, top, 1, lines), len(self._lines), lines, self._scroll
         )
 
     def handle_event(self, event: InputEvent) -> list[Box]:
+        full = [Box(0, 0, COLS, ROWS)]
         if event == InputEvent.LEFT:
             if self._on_header:
                 self._on_header = False
@@ -106,7 +81,7 @@ class LogViewScreen(Screen):
             else:
                 self._sel -= 1
             self._scroll_into_view()
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return full
         if event == InputEvent.RIGHT:
             if self._on_header:
                 self._on_header = False
@@ -116,21 +91,21 @@ class LogViewScreen(Screen):
             else:
                 self._sel += 1
             self._scroll_into_view()
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return full
         if event in (InputEvent.TWEAK1_LEFT, InputEvent.TWEAK2_LEFT):
             self._hscroll = max(0, self._hscroll - _HSCROLL_STEP)
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return full
         if event in (InputEvent.TWEAK1_RIGHT, InputEvent.TWEAK2_RIGHT):
-            max_w = max(text_width(line) for line in self._lines) if self._lines else 0
-            view_w = LCD_WIDTH - cell_size()[0] * 2
+            max_w = max((len(line) for line in self._lines), default=0)
+            view_w = COLS - 2
             self._hscroll = min(max(0, max_w - view_w), self._hscroll + _HSCROLL_STEP)
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return full
         if event == InputEvent.CLICK and self._on_header:
             self._go_back()
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return full
         if event == InputEvent.LONG_CLICK:
             self._go_back()
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return full
         return []
 
     def _scroll_into_view(self) -> None:

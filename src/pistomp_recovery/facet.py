@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from pistomp_recovery.device import DevicePaths
     from pistomp_recovery.packages.manager import PackageManager
 
 from pistomp_recovery.items import Item
@@ -73,6 +74,7 @@ def clear_facets() -> None:
 
 def register_default_facets(
     manager: PackageManager | None = None,
+    paths: "DevicePaths | None" = None,
 ) -> None:
     """Register the real device facets (config, boot, pedalboards, packages).
 
@@ -84,14 +86,16 @@ def register_default_facets(
     """
     from pistomp_recovery.boot import make_boot_facet
     from pistomp_recovery.config import make_config_facet
+    from pistomp_recovery.device import DEVICE
     from pistomp_recovery.packages.packages import make_package_facet
     from pistomp_recovery.pedalboards import make_pedalboard_facet
     from pistomp_recovery.plugins import make_plugin_facet
 
-    register_facet("config", make_config_facet())
-    boot = make_boot_facet()
+    p = paths or DEVICE
+    register_facet("config", make_config_facet(p))
+    boot = make_boot_facet(p)
     boot.migrate_factory_baseline()
     register_facet("boot", boot)
-    register_facet("pedalboards", make_pedalboard_facet())
-    register_facet("plugins", make_plugin_facet())
-    register_facet("packages", make_package_facet(manager))
+    register_facet("pedalboards", make_pedalboard_facet(p))
+    register_facet("plugins", make_plugin_facet(p))
+    register_facet("packages", make_package_facet(manager, None, p))

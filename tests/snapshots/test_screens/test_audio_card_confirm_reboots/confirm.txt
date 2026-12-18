@@ -1,0 +1,25 @@
+ Audio Card                      ← Back
+ audioinjector-wm8731-audio
+ iqaudio-codec
+ hifiberry-dacplusadc
+      ╔═════════════════════════╗
+      ║        Switch to        ║
+      ║  hifiberry-dacplusadc   ║
+      ║     and reboot now?     ║
+      ║                         ║
+      ║    No            Yes    ║
+      ╚═════════════════════════╝
+
+
+
+
+
+@0 0-39=title_fg/title_bg
+@3 0-21=sel_fg/sel_bg
+@5 33=shadow/shadow
+@6 33=shadow/shadow
+@7 33=shadow/shadow
+@8 33=shadow/shadow
+@9 10-13=sel_fg/sel_bg 33=shadow/shadow
+@10 33=shadow/shadow
+@11 7-33=shadow/shadow

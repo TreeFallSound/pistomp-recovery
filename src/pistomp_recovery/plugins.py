@@ -9,14 +9,11 @@ from pathlib import Path
 from typing import Callable, cast
 
 from pistomp_recovery.constants import (
-    FACTORY_LV2_BUNDLES_FILE,
-    FACTORY_LV2_SYSTEM_BUNDLES_FILE,
     LV2_PLUGINS_URL,
     PATCHSTORAGE_MARKER,
     PLUGINS_CACHE_WARN_BYTES,
-    PLUGINS_DIR,
-    PLUGINS_STAMP_FILE,
 )
+from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.facet import RollbackTarget
 from pistomp_recovery.items import Action, Item
 from pistomp_recovery.util import human_size
@@ -78,21 +75,12 @@ class PluginFacet:
     """
 
     name = "plugins"
-    default_path: Path = Path(PLUGINS_DIR)
-    default_stamp_file: str = PLUGINS_STAMP_FILE
-    default_allowlist_file: str = FACTORY_LV2_BUNDLES_FILE
 
-    def __init__(
-        self,
-        path: Path | None = None,
-        stamp_file: str | Path | None = None,
-        allowlist_file: str | Path | None = None,
-    ) -> None:
-        self.path = path or self.default_path
-        self._stamp_file: Path = Path(stamp_file) if stamp_file else Path(self.default_stamp_file)
-        self._allowlist_file: Path = (
-            Path(allowlist_file) if allowlist_file else Path(self.default_allowlist_file)
-        )
+    def __init__(self, paths: DevicePaths = DEVICE) -> None:
+        self.path: Path = paths.plugins_dir
+        self._stamp_file: Path = paths.plugins_stamp_file
+        self._allowlist_file: Path = paths.factory_lv2_bundles_file
+        self._system_bundles_file: Path = paths.factory_lv2_system_bundles_file
 
     def init(self) -> None:
         # The plugins dir is created by mod-ui on first install; nothing to set
@@ -152,7 +140,7 @@ class PluginFacet:
         list simply have no file here, so the set is empty and the reset falls
         back to plain additive extraction — never an error.
         """
-        return _read_names(FACTORY_LV2_SYSTEM_BUNDLES_FILE)
+        return _read_names(self._system_bundles_file)
 
     # -- bundle enumeration --------------------------------------------------
 
@@ -353,10 +341,6 @@ class PluginFacet:
             return False
 
 
-def make_plugin_facet(
-    path: Path | None = None,
-    stamp_file: str | Path | None = None,
-    allowlist_file: str | Path | None = None,
-) -> PluginFacet:
+def make_plugin_facet(paths: DevicePaths = DEVICE) -> PluginFacet:
     """Return a fresh plugin facet for registration by an entry point."""
-    return PluginFacet(path, stamp_file, allowlist_file)
+    return PluginFacet(paths)

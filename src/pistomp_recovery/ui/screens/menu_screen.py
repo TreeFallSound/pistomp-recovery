@@ -2,12 +2,9 @@ from __future__ import annotations
 
 from typing import Callable
 
-import pygame
-
-from pistomp_recovery.constants import LCD_HEIGHT, LCD_WIDTH
 from pistomp_recovery.items import Row, Target
-from pistomp_recovery.ui.colors import COLORS
-from pistomp_recovery.ui.fonts import TEXT_DY, cell_size, get_font, text_width
+from pistomp_recovery.ui.colors import ColorName
+from pistomp_recovery.ui.grid import COLS, ROWS, Canvas, Grid
 from pistomp_recovery.ui.screens import Screen
 from pistomp_recovery.ui.widgets.confirm_dialog import ConfirmDialog
 from pistomp_recovery.ui.widgets.header import Header
@@ -15,7 +12,7 @@ from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 from pistomp_recovery.ui.widgets.text import ProgressBar, StatusLine
 
 SEP: str = " | "
-_HSCROLL_STEP: int = 40
+_HSCROLL_STEP: int = 5  # columns
 
 # Navigation position: (row index, target index). The header icon is (-1, 0).
 NavPos = tuple[int, int]
@@ -28,12 +25,11 @@ class MenuScreen(Screen):
     Encoder rotation walks every enabled :class:`Target` in reading order
     (header icon first, then rows top-to-bottom, left-to-right); click
     activates the selected target. Destructive targets pop a confirm modal.
-    Long-press is intentionally inert — back/exit is the header icon only.
     """
 
     def __init__(
         self,
-        surface: pygame.Surface,
+        grid: Grid,
         title: str,
         rows: list[Row],
         header_icon: Target,
@@ -42,7 +38,7 @@ class MenuScreen(Screen):
         domain: str = "",
         reload_callback: Callable[[], None] | None = None,
     ) -> None:
-        super().__init__(surface)
+        super().__init__(grid)
         self._title: str = title
         self._rows: list[Row] = rows
         self._header_target: Target = header_icon
@@ -56,13 +52,8 @@ class MenuScreen(Screen):
         self._mode: str = mode
         self._domain: str = domain
         self._reload_callback: Callable[[], None] | None = reload_callback
-        cw, ch = cell_size()
-        self._progress_bar: ProgressBar = ProgressBar(
-            Box(cw * 2, LCD_HEIGHT // 2, LCD_WIDTH - cw * 4, ch)
-        )
-        self._status: StatusLine = StatusLine(
-            Box(0, LCD_HEIGHT - ch, LCD_WIDTH, ch)
-        )
+        self._progress_bar: ProgressBar = ProgressBar(Box(2, 7, COLS - 4, 1))
+        self._status: StatusLine = StatusLine(Box(1, ROWS - 1, COLS - 2, 1))
         self._nav: list[NavPos] = []
         self._sel: int = 0
         self._hscroll: int = 0
@@ -93,7 +84,6 @@ class MenuScreen(Screen):
         return self._domain
 
     def reload(self) -> None:
-        """Re-run the caller's reload callback to refresh this screen's rows."""
         if self._reload_callback is not None:
             self._reload_callback()
 
@@ -107,7 +97,6 @@ class MenuScreen(Screen):
             elif row.selectable:
                 nav.append((r, -1))
         self._nav = nav
-        # Prefer the first real target; fall back to the header icon.
         self._sel = 0
         for i, pos in enumerate(nav):
             if pos != HEADER and pos[1] >= 0:
@@ -159,8 +148,7 @@ class MenuScreen(Screen):
 
     def append_tail(self, line: str) -> None:
         self._tail_lines.append(line)
-        lines: int = self._content_lines()
-        self._tail_scroll = max(0, len(self._tail_lines) - lines)
+        self._tail_scroll = max(0, len(self._tail_lines) - self._content_lines())
 
     def clear_tail(self) -> None:
         if self._saved_header_target is not None:
@@ -176,15 +164,10 @@ class MenuScreen(Screen):
     # -- geometry -----------------------------------------------------------
 
     def _content_top(self) -> int:
-        # Header height plus a top gap equal to the left text margin (one cell),
-        # so the first row sits the same distance from the title bar as text
-        # sits from the left edge.
-        cw, ch = cell_size()
-        return ch + cw
+        return 1
 
     def _content_lines(self) -> int:
-        ch: int = cell_size()[1]
-        return max(1, (LCD_HEIGHT - self._content_top() - ch) // ch)
+        return max(1, ROWS - self._content_top() - 1)
 
     def _scroll_into_view(self) -> None:
         r: int = self._nav[self._sel][0]
@@ -205,11 +188,11 @@ class MenuScreen(Screen):
             if self._progress_done and event == InputEvent.CLICK:
                 self.reload()
                 self.clear_progress()
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return [Box(0, 0, COLS, ROWS)]
         if self._state == "CONFIRM":
             if self._confirm_dialog is not None:
                 self._confirm_dialog.handle_event(event)
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return [Box(0, 0, COLS, ROWS)]
 
         sel_pos = self._nav[self._sel]
         on_text_row = sel_pos != HEADER and sel_pos[1] < 0
@@ -220,40 +203,27 @@ class MenuScreen(Screen):
             InputEvent.TWEAK2_LEFT,
             InputEvent.TWEAK2_RIGHT,
         ):
-            max_w = max(
-                (text_width(row.prefix) for row in self._rows if row.selectable),
-                default=0,
-            )
-            view_w = LCD_WIDTH - cell_size()[0] * 2
+            max_w = max((len(row.prefix) for row in self._rows if row.selectable), default=0)
+            view_w = COLS - 2
             if event in (InputEvent.TWEAK1_LEFT, InputEvent.TWEAK2_LEFT):
                 self._hscroll = max(0, self._hscroll - _HSCROLL_STEP)
             else:
                 self._hscroll = min(max(0, max_w - view_w), self._hscroll + _HSCROLL_STEP)
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return [Box(0, 0, COLS, ROWS)]
 
-        if event == InputEvent.LEFT:
+        if event in (InputEvent.LEFT, InputEvent.RIGHT):
             old_rect = self._selection_rect()
             old_scroll = self._scroll
-            self._sel = (self._sel - 1) % len(self._nav)
+            step = -1 if event == InputEvent.LEFT else 1
+            self._sel = (self._sel + step) % len(self._nav)
             self._hscroll = 0
             self._scroll_into_view()
             if self._scroll != old_scroll:
                 return [self._content_rect()]
-            new_rect = self._selection_rect()
-            return [old_rect, new_rect]
-        if event == InputEvent.RIGHT:
-            old_rect = self._selection_rect()
-            old_scroll = self._scroll
-            self._sel = (self._sel + 1) % len(self._nav)
-            self._hscroll = 0
-            self._scroll_into_view()
-            if self._scroll != old_scroll:
-                return [self._content_rect()]
-            new_rect = self._selection_rect()
-            return [old_rect, new_rect]
+            return [old_rect, self._selection_rect()]
         if event == InputEvent.CLICK:
             self._activate()
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return [Box(0, 0, COLS, ROWS)]
         return []
 
     def _handle_tail_event(self, event: InputEvent) -> list[Box]:
@@ -265,43 +235,36 @@ class MenuScreen(Screen):
                 self._tail_scroll -= 1
             else:
                 self._tail_on_header = True
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return [Box(0, 0, COLS, ROWS)]
         if event == InputEvent.RIGHT:
             if self._tail_on_header:
                 self._tail_on_header = False
                 self._tail_scroll = 0
             else:
-                lines: int = self._content_lines()
-                max_scroll: int = max(0, len(self._tail_lines) - lines)
+                max_scroll: int = max(0, len(self._tail_lines) - self._content_lines())
                 if self._tail_scroll < max_scroll:
                     self._tail_scroll += 1
                 else:
                     self._tail_on_header = True
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return [Box(0, 0, COLS, ROWS)]
         if event == InputEvent.CLICK and self._tail_on_header:
             if self._tail_cancel is not None:
                 self._tail_cancel()
-            return [Box(0, 0, LCD_WIDTH, LCD_HEIGHT)]
+            return [Box(0, 0, COLS, ROWS)]
         return []
 
     def _selection_rect(self) -> Box:
-        """Bounding rect of the current selection (for dirty tracking)."""
         pos: NavPos = self._nav[self._sel]
-        ch: int = cell_size()[1]
         if pos == HEADER:
-            return Box(0, 0, LCD_WIDTH, ch)
-        content_y0: int = self._content_top()
+            return Box(0, 0, COLS, 1)
         r: int = pos[0]
-        y: int = content_y0 + (r - self._scroll) * ch
-        if y >= LCD_HEIGHT or y + ch <= 0:
+        y: int = self._content_top() + (r - self._scroll)
+        if y < self._content_top() or y >= self._content_top() + self._content_lines():
             return Box(0, 0, 0, 0)
-        y = max(0, y)
-        return Box(0, y, LCD_WIDTH, ch)
+        return Box(0, y, COLS, 1)
 
     def _content_rect(self) -> Box:
-        """Bounding rect of the scrollable content area."""
-        ch: int = cell_size()[1]
-        return Box(0, self._content_top(), LCD_WIDTH, self._content_lines() * ch)
+        return Box(0, self._content_top(), COLS, self._content_lines())
 
     def _activate(self) -> None:
         target: Target | None = self._target_at(self._nav[self._sel])
@@ -317,20 +280,12 @@ class MenuScreen(Screen):
     def _open_confirm(self, target: Target, text: str) -> None:
         self._state = "CONFIRM"
         self._confirm_dialog = ConfirmDialog(
-            self._surface,
-            text,
-            lambda: self._do_confirm(target),
-            self._cancel_confirm,
+            text, lambda: self._do_confirm(target), self._cancel_confirm
         )
 
     def _open_info(self, target: Target, text: str) -> None:
         self._state = "CONFIRM"
-        self._confirm_dialog = ConfirmDialog(
-            self._surface,
-            text,
-            lambda: self._do_confirm(target),
-            None,
-        )
+        self._confirm_dialog = ConfirmDialog(text, lambda: self._do_confirm(target), None)
 
     def _do_confirm(self, target: Target) -> None:
         self._state = "LIST"
@@ -344,164 +299,101 @@ class MenuScreen(Screen):
     # -- drawing ------------------------------------------------------------
 
     def draw(self, clip: Box | None = None) -> None:
-        if clip is None:
-            clip = Box(0, 0, LCD_WIDTH, LCD_HEIGHT)
-        # Scope all drawing to the dirty region so a partial redraw only
-        # touches the pixels that actually changed.
-        self._surface.set_clip(clip.to_pygame_rect())
-        try:
-            self._surface.fill(COLORS["bg"])
-
-            if self._state == "TAIL":
-                self._draw_tail()
-                return
-
-            if self._state == "PROGRESS":
-                self._draw_progress()
-                return
-
-            self._header.draw(self._surface, icon_selected=self._sel == 0)
-            self._draw_rows()
-            if self._status_text:
-                self._status.set_text(self._status_text)
-                self._status.draw(self._surface)
-
-            if self._state == "CONFIRM" and self._confirm_dialog is not None:
-                self._confirm_dialog.draw()
-        finally:
-            self._surface.set_clip(None)
-
-    def _draw_progress(self) -> None:
-        ch: int = cell_size()[1]
-        font = get_font()
-        title_surf: pygame.Surface = font.render(
-            self._progress_title, True, COLORS["text"]
+        canvas: Canvas | None = Canvas(self._grid).clip_to(
+            clip if clip is not None else Box(0, 0, COLS, ROWS)
         )
-        self._surface.blit(
-            title_surf, (LCD_WIDTH // 2 - title_surf.get_width() // 2, ch * 3 + TEXT_DY)
-        )
-        self._progress_bar.draw(self._surface)
+        if canvas is None:
+            return
+        canvas.fill(Box(0, 0, COLS, ROWS), " ", "text", "bg")
+
+        if self._state == "TAIL":
+            self._draw_tail(canvas)
+            return
+
+        if self._state == "PROGRESS":
+            self._draw_progress(canvas)
+            return
+
+        self._header.draw(canvas, icon_selected=self._sel == 0)
+        self._draw_rows(canvas)
         if self._status_text:
             self._status.set_text(self._status_text)
-            self._status.draw(self._surface)
+            self._status.draw(canvas)
 
-    def _draw_tail(self) -> None:
-        self._header.draw(self._surface, icon_selected=self._tail_on_header)
-        self._draw_tail_lines()
+        if self._state == "CONFIRM" and self._confirm_dialog is not None:
+            self._confirm_dialog.draw(canvas)
 
-    def _draw_tail_lines(self) -> None:
-        cw, ch = cell_size()
-        content_y0: int = self._content_top()
+    def _draw_progress(self, canvas: Canvas) -> None:
+        canvas.text(Box(0, 3, COLS, 1), self._progress_title, "text", h="center")
+        self._progress_bar.draw(canvas)
+        if self._status_text:
+            self._status.set_text(self._status_text)
+            self._status.draw(canvas)
+
+    def _draw_tail(self, canvas: Canvas) -> None:
+        self._header.draw(canvas, icon_selected=self._tail_on_header)
+        top: int = self._content_top()
         lines: int = self._content_lines()
         end: int = min(self._tail_scroll + lines, len(self._tail_lines))
-        font = get_font()
-
         for i in range(self._tail_scroll, end):
-            y: int = content_y0 + (i - self._tail_scroll) * ch
-            line: str = self._tail_lines[i]
+            y: int = top + (i - self._tail_scroll)
             selected: bool = i == self._tail_scroll and not self._tail_on_header
-
             if selected:
-                self._surface.fill(
-                    COLORS["sel_bg"],
-                    pygame.Rect(0, y, LCD_WIDTH, ch),
-                )
-                color = COLORS["sel_fg"]
+                canvas.fill(Box(0, y, COLS - 1, 1), " ", "sel_fg", "sel_bg")
+                fg: ColorName = "sel_fg"
             else:
-                color = COLORS["text"]
-
-            x: int = cw
-            surf = font.render(line, True, color)
-            self._surface.blit(surf, (x, y + TEXT_DY))
-
-        self._draw_tail_scrollbar(lines, content_y0)
-
-    def _draw_tail_scrollbar(self, lines: int, content_y0: int) -> None:
-        total: int = len(self._tail_lines)
-        if total <= lines:
-            return
-        ch: int = cell_size()[1]
-        track_h: int = lines * ch
-        bar_h: int = max(ch, track_h * lines // total)
-        max_off: int = max(1, total - lines)
-        bar_y: int = content_y0 + (track_h - bar_h) * self._tail_scroll // max_off
-        self._surface.fill(
-            COLORS["text_dim"], pygame.Rect(LCD_WIDTH - 2, bar_y, 2, bar_h)
+                fg = "text"
+            canvas.text(Box(1, y, COLS - 2, 1), self._tail_lines[i], fg)
+        canvas.scrollbar(
+            Box(COLS - 1, top, 1, lines), len(self._tail_lines), lines, self._tail_scroll
         )
 
-    def _draw_rows(self) -> None:
-        cw, ch = cell_size()
-        content_y0: int = self._content_top()
+    def _draw_rows(self, canvas: Canvas) -> None:
+        top: int = self._content_top()
         lines: int = self._content_lines()
         end: int = min(self._scroll + lines, len(self._rows))
         sel_pos: NavPos = self._nav[self._sel]
 
         for r in range(self._scroll, end):
             row: Row = self._rows[r]
-            y: int = content_y0 + (r - self._scroll) * ch
-            x: int = cw
-
+            y: int = top + (r - self._scroll)
             row_selected: bool = sel_pos[0] == r
 
             if row_selected and not row.targets:
-                self._surface.fill(
-                    COLORS["sel_bg"],
-                    pygame.Rect(0, y, LCD_WIDTH, ch),
-                )
+                canvas.fill(Box(0, y, COLS, 1), " ", "sel_fg", "sel_bg")
 
+            x: int = 1
             if row.prefix:
                 if row_selected and not row.targets:
-                    prefix_color = COLORS["sel_fg"]
+                    prefix_color: ColorName = "sel_fg"
                 else:
-                    prefix_color = COLORS["disabled"] if row.separator else COLORS["text"]
-                draw_x = x - self._hscroll if row.selectable else x
-                surf: pygame.Surface = get_font().render(
-                    row.prefix, True, prefix_color
-                )
-                self._surface.blit(surf, (draw_x, y + TEXT_DY))
-                x += text_width(row.prefix)
+                    prefix_color = "disabled" if row.separator else "text"
+                if row.selectable:
+                    text = row.prefix[self._hscroll : self._hscroll + COLS - 2]
+                    canvas.text(Box(1, y, COLS - 2, 1), text, prefix_color)
+                    x = min(COLS, 1 + len(row.prefix))
+                else:
+                    canvas.text(Box(x, y, COLS - 1 - x, 1), row.prefix, prefix_color)
 
             for ti, target in enumerate(row.targets):
                 if ti > 0:
-                    sep_surf: pygame.Surface = get_font().render(
-                        SEP, True, COLORS["text_dim"]
-                    )
-                    self._surface.blit(sep_surf, (x, y + TEXT_DY))
-                    x += text_width(SEP)
-                x = self._draw_target(target, x, y, selected=sel_pos == (r, ti))
+                    canvas.text(Box(x, y, 4, 1), SEP, "text_dim")
+                    x += len(SEP)
+                x = self._draw_target(canvas, target, x, y, selected=sel_pos == (r, ti))
 
-            if row.right:
-                rw: int = text_width(row.right)
-                right_surf: pygame.Surface = get_font().render(
-                    row.right, True, COLORS[row.right_color]
-                )
-                self._surface.blit(right_surf, (LCD_WIDTH - rw - cw, y + TEXT_DY))
+            if row.right and not row.selectable:
+                rw: int = len(row.right)
+                canvas.text(Box(COLS - 1 - rw, y, rw, 1), row.right, row.right_color, h="right")
 
-        self._draw_scrollbar(lines, content_y0)
+        canvas.scrollbar(Box(COLS - 1, top, 1, lines), len(self._rows), lines, self._scroll)
 
-    def _draw_target(self, target: Target, x: int, y: int, selected: bool) -> int:
-        ch: int = cell_size()[1]
-        w: int = text_width(target.label)
+    @staticmethod
+    def _draw_target(canvas: Canvas, target: Target, x: int, y: int, selected: bool) -> int:
+        w: int = len(target.label)
         if selected:
-            self._surface.fill(
-                COLORS["sel_bg"], pygame.Rect(x - 1, y, w + 2, ch)
-            )
-            color = COLORS["sel_fg"]
+            canvas.fill(Box(x - 1, y, w + 2, 1), " ", "sel_fg", "sel_bg")
+            color: ColorName = "sel_fg"
         else:
-            color = COLORS["text"] if target.enabled else COLORS["disabled"]
-        surf: pygame.Surface = get_font().render(target.label, True, color)
-        self._surface.blit(surf, (x, y + TEXT_DY))
+            color = "text" if target.enabled else "disabled"
+        canvas.text(Box(x, y, w, 1), target.label, color)
         return x + w
-
-    def _draw_scrollbar(self, lines: int, content_y0: int) -> None:
-        total: int = len(self._rows)
-        if total <= lines:
-            return
-        ch: int = cell_size()[1]
-        track_h: int = lines * ch
-        bar_h: int = max(ch, track_h * lines // total)
-        max_off: int = max(1, total - lines)
-        bar_y: int = content_y0 + (track_h - bar_h) * self._scroll // max_off
-        self._surface.fill(
-            COLORS["text_dim"], pygame.Rect(LCD_WIDTH - 2, bar_y, 2, bar_h)
-        )

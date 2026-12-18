@@ -1,0 +1,417 @@
+.mod-pedal-guitaramp-amp{{{cns}}} { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+/* STYLES FOR THE GUITARAMP AMP PEDAL */
+
+.mod-pedal-guitaramp-amp{{{cns}}} {
+    /* Hex Chain flat-futuristic panel: dark base + accent-tinted hex-grid
+       watermark + top accent glow. (Branding rendered in CSS, not baked PNG.) */
+    background-color: #0b0d12;
+    background-image:
+        url("data:image/svg+xml,%3Csvg%20width='28'%20height='49'%20viewBox='0%200%2028%2049'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cg%20fill='%23ff963c'%20fill-opacity='0.06'%20fill-rule='evenodd'%3E%3Cpath%20d='M13.99%209.25l13%207.5v15l-13%207.5L1%2031.75v-15l12.99-7.5zM3%2017.9v12.7l10.99%206.34%2011-6.35V17.9l-11-6.34L3%2017.9zM0%2015l12.98-7.5V0h-2v6.35L0%2012.69v2.3zm0%2018.5L12.98%2041v8h-2v-6.85L0%2035.81v-2.3zM15%200v7.5L27.99%2015H28v-2.31h-.01L17%206.35V0h-2zm0%2049v-8l12.99-7.5H28v2.31h-.01L17%2042.15V49h-2z'/%3E%3C/g%3E%3C/svg%3E"),
+        radial-gradient(150% 70% at 50% -12%, rgba(255,150,60,.14), rgba(11,13,18,0) 55%),
+        linear-gradient(180deg, #0d1016 0%, #070809 100%);
+    background-repeat: repeat, no-repeat, no-repeat;
+    background-position: center top, center top, center top;
+    background-size: 28px 49px, 100% 100%, 100% 100%;
+    height: 600px;   /* FIXED height. Taller so the tallest tab panel's controls have comfortable bottom padding inside the plate (were jammed at the plate edge) + tolex footroom. */
+    width: 820px;
+    position: absolute;
+    border-radius: 12px;
+    border-top: 2px solid #ff963c;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.05), inset 0 -50px 70px rgba(0,0,0,.45);
+}
+
+/* MOD's full-pedal drag-handle overlay (cursor:move) was rendering ON TOP of the
+   controls, so knobs/switches wouldn't respond (only the z-index-lifted dropdowns did).
+   Force it to the bottom of the stack: it still catches drags in the empty tolex areas,
+   but every control (plate is z-index 3, dropdowns 50) now sits above it and is clickable. */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-drag-handle {
+    z-index: 0 !important;
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+}
+
+/* ── HEX CHAIN HEADER (brand wordmark + effect title + tagline) ─────────── */
+.mod-pedal-guitaramp-amp{{{cns}}} .hx-header {
+    position: absolute; top: 8px; left: 24px; right: 24px; z-index: 5;
+    pointer-events: none;
+    border-bottom: 1px solid rgba(255,150,60,.28); padding-bottom: 8px;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hx-brand {
+    font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size: 11px; font-weight: 800; letter-spacing: 3px; line-height: 1;
+    text-transform: uppercase;
+    background: linear-gradient(90deg, #19e0ff 0%, #ff2bd6 100%);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: transparent;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hx-mark {
+    display: inline-block; width: 9px; height: 10px; margin-right: 7px;
+    vertical-align: -1px;
+    background: linear-gradient(135deg, #19e0ff 0%, #ff2bd6 100%);
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hx-title {
+    font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size: 26px; font-weight: 800; letter-spacing: 2px; line-height: 1;
+    margin-top: 7px; text-transform: uppercase;
+    color: #ff963c; text-shadow: 0 0 16px rgba(255,150,60,.45);
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hx-tag {
+    font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size: 11px; font-weight: 600; letter-spacing: .6px; line-height: 1;
+    margin-top: 7px; color: #828893;
+}
+
+/* PORTS (audio jacks) */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-pedal-input,
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-pedal-output {
+    top: 290px;
+}
+
+/* POWER / BYPASS SWITCH */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-powerswitch {
+    margin-left: 728px;
+    margin-top: 12px;
+    cursor: pointer;
+    position: absolute;
+    height: 30px;
+    width: 60px;
+    z-index: 40;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-powerswitch-image {
+    background-image: url(/resources/switches/powerswitch.png{{{ns}}});
+    background-position: 0px 0px;
+    background-repeat: no-repeat;
+    background-size: auto 30px;
+    height: 30px;
+    width: 60px;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-powerswitch-image.on  { background-position: -60px 0px; }
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-powerswitch-image.off { background-position: 0px 0px; }
+
+/* SECTION LABELS + DIVIDER */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-section-label {
+    display: block;
+    font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: #ff963c;
+    margin: 0 0 4px 24px;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-section-divider {
+    height: 1px;
+    margin: 14px 24px 8px;
+    background: rgba(255,150,60,.35);
+}
+
+/* AMP MODEL SELECTOR ROW (left-aligned; the logo lives in the empty space to its right) */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-amp-modelrow {
+    margin-top: 80px;
+    padding: 0 24px;
+    position: relative;
+    text-align: left;
+}
+/* label sits directly above the dropdown (both flush to the 24px padding edge) */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-amp-modelrow .mod-section-label { margin-left: 0; }
+
+/* ── TAB BAR (fold the stacked panels into one-at-a-time tabs) ── */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-tabs {
+    display: flex; justify-content: center; gap: 6px;
+    margin: 14px 16px 0; position: relative; z-index: 6;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-tab {
+    flex: 0 0 auto; cursor: pointer; position: relative;
+    font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size: 12px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;
+    color: #9aa2ad; padding: 7px 20px; border-radius: 8px 8px 0 0;
+    background: rgba(6,7,10,.5); border: 1px solid rgba(255,255,255,.08); border-bottom: none;
+    -webkit-user-select: none; user-select: none;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-tab:hover { color: #cfe0ee; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-tab.hf-tab-active {
+    color: #0b0d12; background: #ff963c; border-color: #ff963c;
+    box-shadow: 0 0 14px rgba(255,150,60,.4);
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-tab.hf-tab-gone { display: none; }
+
+/* ── TAB PANELS: only the active one is displayed (positioned so it paints above the drag layer) ── */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-tabpanels { position: relative; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-tabpanel { display: none; position: relative; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-tabpanel.hf-tab-active { display: block; }
+
+/* KNOBS (flowing). NB: no numeric z-index on rows — a positioned element with a
+   z-index creates a stacking context that traps select dropdowns behind later
+   rows. Dropdowns get a high z-index instead (see .mod-enumerated-list). */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-control-group {
+    position: relative;
+    text-align: center;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-knobs {
+    margin-top: 8px;
+    width: 100%;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-knob {
+    display: inline-block;
+    height: 96px;   /* tall enough to contain a 2-line title (e.g. RESONANCE/PRESENCE) + value inside the group box */
+    width: 82px;
+    overflow: visible;
+    position: relative;
+    vertical-align: top;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-knob .mod-knob-image {
+    background-image: url(/resources/knobs/knob.png{{{ns}}});
+    background-repeat: no-repeat;
+    background-size: auto 50px;
+    height: 50px;
+    width: 50px;
+    margin: 2px auto 0;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-knob .mod-knob-title {
+    font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size: 12px;
+    font-weight: bold;
+    color: #fff;
+    text-transform: uppercase;
+    text-align: center;
+    display: block;
+    margin-top: 2px;
+    line-height: 1.1;
+}
+
+/* MIXED ROW (switches + mini-selects) */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-row-mixed {
+    width: 100%;
+    margin-top: 6px;
+    text-align: center;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-switch {
+    display: inline-block;
+    cursor: pointer;
+    width: 84px;
+    height: 44px;
+    position: relative;
+    text-align: center;
+    vertical-align: middle;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-switch-image {
+    background-image: url(/resources/switches/powerswitch.png{{{ns}}});
+    background-position: 0px 0px;
+    background-repeat: no-repeat;
+    background-size: auto 22px;
+    height: 22px;
+    width: 44px;
+    margin: 0 auto;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-switch-image.on  { background-position: -44px 0px; }
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-switch-image.off { background-position: 0px 0px; }
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-switch-title {
+    font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size: 11px;
+    font-weight: bold;
+    color: #aaa;
+    display: block;
+    margin-top: 3px;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-inline-label {
+    display: inline-block;
+    font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size: 11px;
+    font-weight: bold;
+    color: #aaa;
+    vertical-align: middle;
+    margin: 0 12px 0 4px;
+}
+
+/* ENUMERATED SELECTS (model + mini) */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-enumerated {
+    background-color: rgba(0,0,0,.5);
+    border: 1px solid rgba(255,150,60,.5);
+    border-radius: 4px;
+    font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size: 13px;
+    font-weight: bold;
+    color: #fff;
+    line-height: 1.9;
+    /* positioned (not static) so the box sits above the full-pedal drag-handle
+       overlay and is clickable; visible so the dropdown list isn't clipped. */
+    position: relative;
+    overflow: visible;
+    text-align: left;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-model-select { display: inline-block; width: 360px; max-width: 100%; text-align: left; vertical-align: middle; }
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-mini-select {
+    display: inline-block;
+    width: 130px;
+    vertical-align: middle;
+    font-size: 12px;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-enumerated .mod-enumerated-selected {
+    /* lift the closed clickable box above the full-pedal drag-handle overlay
+       (cursor:move). z-index on the box only — NOT on .mod-enumerated — so the
+       dropdown list keeps its 9000 in the pedal-level stacking context. */
+    position: relative;
+    z-index: 50;
+    border-radius: 4px 4px 0 0;
+    padding: 0 9px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-enumerated .mod-enumerated-list {
+    display: none;
+    background-color: rgba(0,0,0,.92);
+    color: #fff;
+    width: 100%;
+    max-height: 220px;
+    overflow: auto;
+    position: absolute;
+    z-index: 9000 !important;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-enumerated .mod-enumerated-list > div {
+    padding: 3px 9px;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-enumerated .mod-enumerated-list > div:hover {
+    background-color: rgba(255,255,255,.2);
+    cursor: pointer;
+}
+
+/* MODEL-AWARE SHOW / HIDE (toggled by script-amp.js) */
+/* .amp-cond wraps inline controls in the flowing rows; .amp-condblock wraps a
+   whole control-group. .mod-hidden removes either from layout. */
+.mod-pedal-guitaramp-amp{{{cns}}} .amp-cond { display: inline-block; vertical-align: top; }
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-pagroup { display: block; }
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-hidden { display: none !important; }
+
+/* Ch Link / tube selectors styled to sit in a knob slot */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-knob-select { width: 110px; overflow: visible; }
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-knob-select .mod-mini-select {
+    width: 104px;
+    margin: 14px auto 0;
+}
+
+
+/* HEX CHAIN logo badge — parked top-right in the empty space beside the (left-aligned) model
+   row, so it never floats over the tab panels / controls. (Black bg dropped via screen blend.) */
+.mod-pedal-guitaramp-amp{{{cns}}} .hx-logo {
+    position: absolute; right: 42px; top: 94px; width: 62px; height: 62px;
+    background-image: url(/resources/logo.jpg{{{ns}}});
+    background-size: contain; background-repeat: no-repeat; background-position: center;
+    mix-blend-mode: screen; pointer-events: none; z-index: 4;
+}
+
+/* Live control value readout (visible without advanced view) */
+.mod-pedal-guitaramp-amp{{{cns}}} .mod-knob .mod-knob-value { font-family:"Helvetica Neue",Helvetica,Arial,sans-serif; font-size:11px; font-weight:600; color:#19e0ff; text-align:center; display:block; margin-top:2px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* ── AMP FACE: tolex cabinet + glowing tubes + per-model faceplate plate (Forge parity) ── */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-amp-face {
+    --acc:#19e0ff; --tint:rgba(0,0,0,0); --panel:none; --badge:#f3ead9;
+    position: relative; margin: 6px 16px 10px; padding: 10px;
+    border-radius: 14px; border: 1px solid rgba(255,255,255,.08);
+    background-image:
+        linear-gradient(180deg, rgba(255,255,255,.05) 0, rgba(0,0,0,.28) 62%, rgba(0,0,0,.5) 100%),
+        url(/resources/tolex.png{{{ns}}});
+    background-size: auto, cover; background-position: center, center; background-repeat: no-repeat, no-repeat;
+    box-shadow:
+        inset 0 0 0 1px rgba(46,205,255,.22), inset 0 4px 30px rgba(46,205,255,.10),
+        inset 0 1px 0 rgba(255,255,255,.06), inset 0 0 46px rgba(0,0,0,.55), 0 8px 22px rgba(0,0,0,.55);
+}
+/* recessed tube bay — 4 real glowing tubes (tubes.png) breathing on the cabinet top */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-amp-tubes {
+    position: relative; height: 96px; margin: 2px 0 -10px; z-index: 2; overflow: visible; pointer-events: none;
+    background-image: url(/resources/tubes.png{{{ns}}});
+    background-size: auto 100%; background-repeat: no-repeat; background-position: center bottom;
+    animation: hf-tube-glow 3.2s ease-in-out infinite;
+}
+@keyframes hf-tube-glow { 0%,100% { filter: brightness(0.94); } 50% { filter: brightness(1.14); } }
+/* per-model brushed control plate (var(--panel) = faceplate-mN.png) */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-amp-plate {
+    position: relative; z-index: 3; border-radius: 8px; padding: 16px 20px 30px;
+    background-color: #1b1815;
+    background-image:
+        linear-gradient(180deg, rgba(255,255,255,.09), rgba(0,0,0,.16)),
+        var(--panel), linear-gradient(155deg, var(--tint), rgba(0,0,0,0) 72%),
+        url(/resources/faceplate.png{{{ns}}});
+    background-size: auto, cover, auto, cover; background-position: center; background-repeat: no-repeat;
+    border: 1px solid rgba(0,0,0,.55);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 -18px 40px rgba(0,0,0,.34), 0 3px 8px rgba(0,0,0,.5);
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-amp-badge {
+    /* dark pill for legibility on any faceplate art (matches the Forge badge) */
+    display: block; width: fit-content; max-width: 94%; margin: 2px auto 8px;
+    font-size: 18px; font-weight: 800; letter-spacing: 4px; text-transform: uppercase;
+    color: #f4f8fc;
+    background: rgba(6,8,12,.76); border: 1px solid rgba(255,255,255,.16);
+    border-radius: 9px; padding: 5px 20px;
+    text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 12px rgba(46,205,255,.20);
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-screw {
+    position: absolute; width: 15px; height: 15px; z-index: 4;
+    background: url(/resources/screw.png{{{ns}}}) no-repeat center; background-size: contain;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,.55));
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-screw-tl { top: 8px; left: 8px; transform: rotate(24deg); }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-screw-tr { top: 8px; right: 8px; transform: rotate(-38deg); }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-screw-bl { bottom: 8px; left: 8px; transform: rotate(67deg); }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-screw-br { bottom: 8px; right: 8px; transform: rotate(-11deg); }
+/* per-model faceplate art + tint + on-panel badge colour (original colours, not brand replicas) */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m0 { --panel:url(/resources/faceplate-m0.png{{{ns}}}); --tint:rgba(150,162,178,.16); --badge:#242a30; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m1 { --panel:url(/resources/faceplate-m1.png{{{ns}}}); --tint:rgba(150,112,28,.40); --badge:#201803; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m2 { --panel:url(/resources/faceplate-m2.png{{{ns}}}); --tint:rgba(0,0,0,.50); --badge:#e6e9f0; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m3 { --panel:url(/resources/faceplate-m3.png{{{ns}}}); --tint:rgba(96,26,26,.44); --badge:#d8f2ff; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m4 { --panel:url(/resources/faceplate-m4.png{{{ns}}}); --tint:rgba(158,74,14,.44); --badge:#1c0e02; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m5 { --panel:url(/resources/faceplate-m5.png{{{ns}}}); --tint:rgba(22,96,116,.42); --badge:#c6f4ff; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m6 { --panel:url(/resources/faceplate-m6.png{{{ns}}}); --tint:rgba(142,112,52,.34); --badge:#e8eef6; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m7 { --panel:url(/resources/faceplate-m7.png{{{ns}}}); --tint:rgba(72,82,92,.30); --badge:#20262c; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m8 { --panel:url(/resources/faceplate-m8.png{{{ns}}}); --tint:rgba(150,112,60,.36); --badge:#241606; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m9 { --panel:url(/resources/faceplate-m9.png{{{ns}}}); --tint:rgba(46,96,150,.34); --badge:#dbe7f5; }
+/* m10 Plexiglass (Marshall Super Lead) reuses the gold Marshall plate; m11 Cali V (Mesa) reuses the black plate w/ a green tint */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m10 { --panel:url(/resources/faceplate-m1.png{{{ns}}}); --tint:rgba(150,120,30,.42); --badge:#1c1503; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m11 { --panel:url(/resources/faceplate-m2.png{{{ns}}}); --tint:rgba(20,74,52,.46); --badge:#d8f2e6; }
+/* m12 Diamond Plate (Mesa Dual Rectifier) reuses the black plate w/ a chrome diamond-plate silver tint */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m12 { --panel:url(/resources/faceplate-m2.png{{{ns}}}); --tint:rgba(168,176,188,.30); --badge:#e9edf3; }
+/* m13 Tremont 15 (PRS MT15) reuses the black plate w/ a deep PRS blue tint */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-face-m13 { --panel:url(/resources/faceplate-m2.png{{{ns}}}); --tint:rgba(40,66,110,.40); --badge:#dce6f5; }
+/* grouped knob fieldsets on the plate */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-agroups { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-agroup { flex: 0 1 auto; padding: 10px 14px 16px; border-radius: 10px; background: rgba(6,7,10,.42); border: 1px solid rgba(255,255,255,.10); }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-agroup-title { display: block; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: var(--acc); margin-bottom: 6px; text-shadow: 0 0 8px rgba(0,0,0,.5); text-align: center; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-agroup-body { display: flex; flex-wrap: nowrap; gap: 4px 8px; justify-content: center; }
+/* group bodies size to their knobs (override the 760px .mod-knobs row width) */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-agroup-body.mod-knobs { width: auto; float: none; }
+
+/* ── POWER AMP: its own tolex chassis panel (matches the faceplate/cabinet) ── */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-pa-face {
+    --acc:#19e0ff;
+    position: relative; margin: 6px 16px 10px; padding: 14px 18px 26px;
+    border-radius: 12px; border: 1px solid rgba(255,255,255,.08);
+    background-color: #14161c;
+    background-image:
+        linear-gradient(180deg, rgba(255,255,255,.05) 0, rgba(0,0,0,.30) 100%),
+        url(/resources/tolex.png{{{ns}}});
+    background-size: auto, cover; background-position: center, center; background-repeat: no-repeat, no-repeat;
+    box-shadow: inset 0 0 0 1px rgba(46,205,255,.14), inset 0 2px 24px rgba(46,205,255,.06),
+                inset 0 -18px 40px rgba(0,0,0,.42), 0 5px 14px rgba(0,0,0,.5);
+    text-align: center;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-pa-title {
+    display: block; text-align: center; font-size: 13px; font-weight: 800; letter-spacing: 4px;
+    text-transform: uppercase; color: #cfe0ee; margin-bottom: 12px;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6), 0 0 14px rgba(46,205,255,.22);
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-pa-rail {
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 26px; margin-bottom: 14px;
+}
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-pa-rail .pa-tube { display: inline-flex; align-items: center; gap: 8px; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-pa-rail .mod-switch { width: auto; padding: 0 10px; }
+
+/* -- Cali V graphic-EQ vertical faders (MOD film-strip sprite eqfader.png) -- */
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-eqrow { display:flex; flex-wrap:nowrap; align-items:flex-start; justify-content:center; gap:8px 26px; margin-top:6px; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-eqslider { display:inline-block; width:30px; vertical-align:top; text-align:center; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-eqslider-fader { width:26px; height:92px; margin:0 auto; background-image:url(/resources/eqfader.png{{{ns}}}); background-repeat:no-repeat; background-size:auto 92px; background-position:0 0; cursor:ns-resize; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-eqslider-t { display:block; font-size:10px; font-weight:700; text-transform:uppercase; color:#eef2f8; margin-top:5px; text-shadow:0 1px 2px rgba(0,0,0,.95); white-space:nowrap; }
+.mod-pedal-guitaramp-amp{{{cns}}} .hf-eqslider-v { display:block; font-size:10px; font-weight:800; color:#f2f6fc; margin-top:2px; text-shadow:0 1px 2px rgba(0,0,0,.95); white-space:nowrap; }
+.mod-pedal-guitaramp-amp{{{cns}}} [rata-role=mesagroup] .hf-agroups { margin-top: 22px; }
+
+/* Self-contained base font — do NOT rely on MOD's page font (fixes serif fallback in offline renders + hardens the live UI). */
+.mod-pedal-guitaramp-amp{{{cns}}} { font-family: "Helvetica Neue",Helvetica,Arial,sans-serif; }

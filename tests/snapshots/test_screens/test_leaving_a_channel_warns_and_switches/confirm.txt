@@ -1,0 +1,27 @@
+ Update Channel                  ← Back
+ Stable
+ Testing
+ Unsta╔═════════════════════════╗urrent
+      ║    Switch to Stable?    ║
+      ║   Packages newer than   ║
+      ║     Stable will be      ║
+      ║        reverted.        ║
+      ║                         ║
+      ║    No            Yes    ║
+      ╚═════════════════════════╝
+
+
+
+
+
+@0 0-39=title_fg/title_bg
+@1 0-7=sel_fg/sel_bg
+@3 33-38=accent/bg
+@4 33=shadow/shadow
+@5 33=shadow/shadow
+@6 33=shadow/shadow
+@7 33=shadow/shadow
+@8 33=shadow/shadow
+@9 10-13=sel_fg/sel_bg 33=shadow/shadow
+@10 33=shadow/shadow
+@11 7-33=shadow/shadow

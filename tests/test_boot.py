@@ -49,9 +49,9 @@ def boot_facet(tmp_path: Path) -> boot.BootFacet:
         name="boot",
         repo_dir=repo,
         files=tuple(
-            TrackedFile(name=file.name, source=paths[file.name], display_name=file.display_name)
-            for file in boot.BOOT_FILES
+            TrackedFile(name=name, source=path) for name, path in paths.items()
         ),
+        seed_script=tmp_path / "seed.sh",
     )
 
 
@@ -274,7 +274,7 @@ def _fake_seed_module(calls: list[str]):
         CompletedProcess = real_subprocess.CompletedProcess
 
         @staticmethod
-        def run(cmd, **kwargs):
+        def run(cmd: list[str], **kwargs: object) -> object:
             calls.append(cmd[-1])
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 

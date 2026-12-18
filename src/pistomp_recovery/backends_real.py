@@ -11,10 +11,7 @@ import logging
 import socket
 import subprocess
 import threading
-from pathlib import Path
 from typing import Callable
-
-import pygame
 
 from pistomp_recovery import audio_card, privileged
 from pistomp_recovery.backends import (
@@ -26,16 +23,11 @@ from pistomp_recovery.backends import (
     ServiceBackend,
 )
 from pistomp_recovery.constants import (
-    AUDIO_SELECT,
-    BOOT_FIRMWARE_DIR,
     DOMAIN_FACETS,
-    HAT_STATES_DIR,
-    JACK_CARD_CACHE,
-    JACK_DEFAULTS,
     PISTOMP_APT_ORIGIN,
-    PISTOMP_APT_SOURCE,
     services_for_packages,
 )
+from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.facet import Facet, all_facets, register_default_facets
 from pistomp_recovery.hardware.encoder import (
     NAV_PIN_CLK,
@@ -66,7 +58,7 @@ from pistomp_recovery.service import (
     start_main_app,
     stop_main_app,
 )
-from pistomp_recovery.ui.display import Display
+from pistomp_recovery.ui.grid import Grid
 from pistomp_recovery.ui.input import InputManager
 from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 
@@ -76,13 +68,13 @@ logger = logging.getLogger(__name__)
 _STATUS_COLS: int = 38
 
 
-def _seed_alsa_state(name: str) -> bool:
+def _seed_alsa_state(name: str, paths: DevicePaths = DEVICE) -> bool:
     """Seed /var/lib/alsa/asound.state for overlay ``name`` via seed.sh.
 
     seed.sh ships in pistomp-audio (>= 1.1.0-1), which this package
     Depends on.
     """
-    proc = privileged.seed_alsa_state(name)
+    proc = privileged.seed_alsa_state(name, paths=paths)
     if proc.returncode != 0:
         logger.warning(
             "seed.sh %s failed (rc=%d): %s",
@@ -116,31 +108,37 @@ def _restart_services(packages: list[str], progress: ProgressCallback) -> bool:
 
 
 class LcdDisplayBackend(DisplayBackend):
-    """SPI LCD via pygame surface bridge."""
+    """SPI LCD driven from a cell grid."""
 
-    def __init__(self) -> None:
+    def __init__(self, lcd: LcdSpi | None = None) -> None:
         # Recovery's flip convention is inverted from pi-stomp's:
         #   flip=True  → 0xE8 (v3/Tre orientation, mirrors both axes)
         #   flip=False → 0x28 (v2/Core orientation, no mirror)
         # Detect v2 so the panel isn't upside-down on pi-Stomp Core.
-        flip = not LcdSpi.is_v2()
-        self._display: Display = Display(LcdSpi(flip=flip))
+        self._lcd: LcdSpi = lcd or LcdSpi(flip=not LcdSpi.is_v2())
+        self._grid: Grid = Grid()
+        self._initialized: bool = False
 
     @property
-    def surface(self) -> pygame.Surface:
-        return self._display.surface
+    def grid(self) -> Grid:
+        return self._grid
 
     def init(self) -> None:
-        self._display.init()
+        self._grid.clear()
+        self._lcd.init()
+        self._initialized = True
+        self.update(None)
 
     def cleanup(self) -> None:
-        self._display.cleanup()
+        if self._initialized:
+            self._lcd.cleanup()
+            self._initialized = False
 
-    def update(self, surface: pygame.Surface, rects: list[Box] | None = None) -> None:
-        self._display.update(surface, rects)
+    def update(self, rects: list[Box] | None = None) -> None:
+        self._lcd.update(self._grid, rects)
 
     def transfer_ms(self, rect: Box | None = None) -> float:
-        return self._display.transfer_ms(rect)
+        return self._lcd.transfer_ms(rect)
 
 
 class GpioInputBackend(InputBackend):
@@ -176,8 +174,9 @@ class GpioInputBackend(InputBackend):
 class RealDataBackend(DataBackend):
     """Pedalboards, config, system files, and packages backed by git/package-manager."""
 
-    def __init__(self, manager: PackageManager) -> None:
+    def __init__(self, manager: PackageManager, paths: DevicePaths = DEVICE) -> None:
         self._manager = manager
+        self._paths: DevicePaths = paths
         self._internet: bool | None = None
         self._update_items: list[Item] | None = None
 
@@ -231,7 +230,7 @@ class RealDataBackend(DataBackend):
         from pistomp_recovery.packages.packages import make_package_facet
 
         try:
-            return make_package_facet(self._manager).unverified_packages()
+            return make_package_facet(self._manager, None, self._paths).unverified_packages()
         except Exception:
             logger.debug("Could not verify packages", exc_info=True)
             return ()
@@ -321,14 +320,14 @@ class RealDataBackend(DataBackend):
 
     def audio_card(self) -> str | None:
         try:
-            text = (Path(BOOT_FIRMWARE_DIR) / "config.txt").read_text()
+            text = (self._paths.boot_firmware_dir / "config.txt").read_text()
         except OSError:
             logger.debug("Could not read boot config.txt for audio-card display", exc_info=True)
             return None
         return audio_card.active_card(text)
 
     def change_audio_card(self, name: str) -> bool:
-        config = Path(BOOT_FIRMWARE_DIR) / "config.txt"
+        config = self._paths.boot_firmware_dir / "config.txt"
         try:
             text = config.read_text()
         except OSError:
@@ -341,7 +340,7 @@ class RealDataBackend(DataBackend):
         # Seed the ALSA state for the new card first: if config.txt writing
         # then fails, the worst case is a stale overlay line with the old
         # card's state — no worse than before the operation started.
-        if not _seed_alsa_state(name):
+        if not _seed_alsa_state(name, self._paths):
             return False
         try:
             privileged.write_text(config, rewritten)
@@ -351,11 +350,11 @@ class RealDataBackend(DataBackend):
         return True
 
     def external_audio_device(self) -> str | None:
-        if not Path(AUDIO_SELECT).exists():
+        if not self._paths.audio_select.exists():
             return None
         try:
-            jack = Path(JACK_DEFAULTS).read_text()
-            states = [p.read_text() for p in Path(HAT_STATES_DIR).glob("*.state")]
+            jack = self._paths.jack_defaults.read_text()
+            states = [p.read_text() for p in self._paths.hat_states_dir.glob("*.state")]
         except OSError:
             logger.debug("Could not read the audio device", exc_info=True)
             return None
@@ -363,7 +362,7 @@ class RealDataBackend(DataBackend):
         if card_id is None:
             return None
         try:
-            lines = (Path(JACK_CARD_CACHE) / card_id).read_text().splitlines()
+            lines = (self._paths.jack_card_cache / card_id).read_text().splitlines()
         except OSError:
             return card_id
         cached = dict(line.split("=", 1) for line in lines if "=" in line)
@@ -371,7 +370,7 @@ class RealDataBackend(DataBackend):
 
     def reset_audio_to_hat(self) -> bool:
         proc = subprocess.run(
-            ["sudo", "-n", AUDIO_SELECT, "reset"], capture_output=True, text=True
+            ["sudo", "-n", str(self._paths.audio_select), "reset"], capture_output=True, text=True
         )
         if proc.returncode != 0:
             logger.warning(
@@ -384,13 +383,13 @@ class RealDataBackend(DataBackend):
     def apt_channel(self) -> str | None:
         if not isinstance(self._manager, AptManager):
             return None
-        return channel.current_channel(Path(PISTOMP_APT_SOURCE).parent)
+        return channel.current_channel(self._paths.apt_sources_dir)
 
     def change_apt_channel(self, target: str, progress: ProgressCallback) -> bool:
         manager = self._manager
         if not isinstance(manager, AptManager):
             return False
-        sources_dir = Path(PISTOMP_APT_SOURCE).parent
+        sources_dir = self._paths.apt_sources_dir
         label = channel.CHANNEL_LABELS[target]
 
         def status(title: str, frac: float) -> Callable[[str], None]:
@@ -550,12 +549,16 @@ class RealServiceBackend(ServiceBackend):
         return diagnose_crash()
 
 
-def make_real_backends() -> AppBackends:
-    manager = detect_package_manager()
-    register_default_facets(manager)
+def make_real_backends(
+    paths: DevicePaths = DEVICE,
+    display: DisplayBackend | None = None,
+    input: InputBackend | None = None,
+) -> AppBackends:
+    manager = detect_package_manager(paths)
+    register_default_facets(manager, paths)
     return AppBackends(
-        display=LcdDisplayBackend(),
-        input=GpioInputBackend(),
-        data=RealDataBackend(manager),
+        display=display or LcdDisplayBackend(),
+        input=input or GpioInputBackend(),
+        data=RealDataBackend(manager, paths),
         services=RealServiceBackend(),
     )

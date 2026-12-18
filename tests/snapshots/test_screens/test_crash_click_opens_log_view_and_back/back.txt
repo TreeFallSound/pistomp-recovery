@@ -1,0 +1,26 @@
+ pi-Stomp! Crash                 ♫ Exit
+ jack: active
+ mod-host: active
+ mod-ui: active
+ mod-ala-pi-stomp: crashed  <--
+ ---
+ INFO:root:Loading pedalboard info: Bet
+ ERROR:root:Failed to load pedalboard:
+ Traceback (most recent call last):
+   File 'modalapistomp.py', line 142
+     handler.load_pedalboard(name)
+ ValueError: invalid pedalboard format
+ ---
+ RESUME | RECOVERY
+
+
+@0 0-39=title_fg/title_bg
+@5 1-3=disabled/bg
+@6 1-38=warning/bg
+@7 1-38=warning/bg
+@8 1-34=warning/bg
+@9 1-35=warning/bg
+@10 1-33=warning/bg
+@11 1-37=warning/bg
+@12 1-3=disabled/bg
+@13 7-9=text_dim/bg

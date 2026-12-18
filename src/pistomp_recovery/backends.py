@@ -2,8 +2,8 @@
 
 The recovery application is intentionally a black box around the device:
 `RecoveryAppCore` owns the LCD menu flow and delegates every side effect to
-injected backends.  Real device code uses SPI/GPIO/pacman/systemd
-implementations; the emulator uses pygame, fake input, and in-memory stubs.
+injected backends.  Real device code uses SPI/GPIO/apt/systemd
+implementations; tests inject fake input and capture the grid.
 """
 
 from __future__ import annotations
@@ -12,32 +12,29 @@ import threading
 from dataclasses import dataclass
 from typing import Callable, Protocol, runtime_checkable
 
-import pygame
-
 from pistomp_recovery.items import Item
 from pistomp_recovery.service import CrashInfo
+from pistomp_recovery.ui.grid import Grid
 from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 
 
 @runtime_checkable
 class DisplayBackend(Protocol):
-    """LCD bridge: a pygame Surface that can be flushed to hardware.
+    """LCD bridge: a cell :class:`Grid` that can be flushed to hardware.
 
-    ``update`` accepts an optional list of dirty rects (in surface
-    coordinates). When ``rects`` is None or omitted the whole surface is
-    pushed; otherwise backends may push only the union of the given rects
-    to avoid a full-frame SPI transfer. ``transfer_ms`` estimates the cost
-    of pushing a rect so the core can decide inline-vs-coalesce.
+    ``update`` accepts an optional list of dirty rects (in cell coordinates);
+    None pushes the whole panel. ``transfer_ms`` estimates the push cost of a
+    cell rect so the core can decide whether to coalesce.
     """
 
     @property
-    def surface(self) -> pygame.Surface: ...
+    def grid(self) -> Grid: ...
 
     def init(self) -> None: ...
 
     def cleanup(self) -> None: ...
 
-    def update(self, surface: pygame.Surface, rects: list[Box] | None = None) -> None: ...
+    def update(self, rects: list[Box] | None = None) -> None: ...
 
     def transfer_ms(self, rect: Box | None = None) -> float:
         """Estimated milliseconds to push ``rect`` (or the whole panel)."""

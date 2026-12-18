@@ -1,0 +1,18 @@
+ Restart Jack Failed             ← Back
+ jack: failed  <--
+
+ ALSA: cannot find card
+ JACK: server failed
+
+ BACK | RETRY
+
+
+
+
+
+
+
+
+
+@0 0-39=title_fg/title_bg
+@6 0-4=sel_fg/sel_bg 5=text_dim/sel_bg 6-7=text_dim/bg

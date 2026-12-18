@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fixture git passthrough to the real git binary.
+exec /usr/bin/git "$@"

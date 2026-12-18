@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from enum import Enum, auto
 
-import pygame
-
 
 class InputEvent(Enum):
     LEFT = auto()
@@ -18,6 +16,8 @@ class InputEvent(Enum):
 
 
 class Box:
+    """A cell rectangle (x, y, w, h)."""
+
     __slots__ = ("x", "y", "w", "h")
 
     def __init__(self, x: int, y: int, w: int, h: int) -> None:
@@ -33,17 +33,6 @@ class Box:
     @property
     def bottom(self) -> int:
         return self.y + self.h
-
-    def contains(self, px: int, py: int) -> bool:
-        return self.x <= px < self.right and self.y <= py < self.bottom
-
-    def intersects(self, other: "Box") -> bool:
-        return (
-            self.x < other.right
-            and self.right > other.x
-            and self.y < other.bottom
-            and self.bottom > other.y
-        )
 
     def union(self, other: "Box") -> "Box":
         x: int = min(self.x, other.x)
@@ -61,20 +50,18 @@ class Box:
             return None
         return Box(x, y, r - x, b - y)
 
-    def offset(self, dx: int, dy: int) -> "Box":
-        return Box(self.x + dx, self.y + dy, self.w, self.h)
-
     def is_empty(self) -> bool:
-        """True if this rect has zero area (w or h <= 0)."""
         return self.w <= 0 or self.h <= 0
-
-    def to_pygame_rect(self) -> pygame.Rect:
-        return pygame.Rect(self.x, self.y, self.w, self.h)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Box):
             return NotImplemented
-        return self.x == other.x and self.y == other.y and self.w == other.w and self.h == other.h
+        return (
+            self.x == other.x
+            and self.y == other.y
+            and self.w == other.w
+            and self.h == other.h
+        )
 
     def __repr__(self) -> str:
         return f"Box({self.x},{self.y},{self.w},{self.h})"

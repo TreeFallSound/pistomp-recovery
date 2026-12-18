@@ -1,0 +1,4 @@
+#!/bin/sh
+# Fixture dpkg: --verify exits clean (no drifted packages) unless a marker exists.
+if [ -f "$(dirname "$0")/../verify-dirty" ]; then exit 1; fi
+exit 0

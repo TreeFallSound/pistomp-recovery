@@ -1,0 +1,97 @@
+Package: mod-ui
+Version: 3.1-1
+Architecture: arm64
+Maintainer: pistomp <pistomp@example.com>
+Installed-Size: 170329
+Depends: python3, jack2-pistomp, mod-host-pistomp (>= 0.10.6-7), mod-midi-merger (>= 1.0-5)
+Priority: optional
+Section: web
+Filename: pool/main/m/mod-ui/mod-ui_3.1-1_arm64.deb
+Size: 45365484
+SHA256: a69d9ef77f756333bc5ab7827595f38becf7582a20e6985c5ed138ee43c624cf
+SHA1: 8ca14c4b1a84c5556e32148996307eb40118be1a
+MD5sum: a4b7ec82b583233831eb63dcc3b7d2c6
+Description: MOD Web UI — web-based pedalboard interface for pi-Stomp
+ MOD UI is a web-based interface for managing pedalboards on MOD
+ devices. This build runs in a Python 3.11 venv (required by
+ tornado==4.3) and is configured for pi-Stomp.
+Description-md5: 
+Pistomp-Inputs: a456336aab8fc87b
+Pistomp-Source-Commit: f3b4824fcab473a445843ba6caed8918d3b4f320
+Pistomp-Upstream-Commit: 1d614ea3b7d48ddb1a6efeec8b2352be55b547ce
+
+Package: jack2-pistomp
+Version: 1.9.22-10~pre1
+Architecture: arm64
+Maintainer: pistomp <pistomp@example.com>
+Installed-Size: 2531
+Depends: libasound2t64 (>= 1.0.29), libc6 (>= 2.38), libdb5.3t64, libdbus-1-3 (>= 1.10), libexpat1 (>= 2.0.1), libgcc-s1 (>= 3.0), libopus0 (>= 1.3.1-2~), libsamplerate0 (>= 0.1.7), libstdc++6 (>= 14), libsystemd0, libasound2, libdb5.3
+Conflicts: jack2, jackd2, libjack-jackd2-0, libjack-jackd2-dev
+Replaces: jack2, jackd2, libjack-jackd2-0, libjack-jackd2-dev
+Provides: jackd2, libjack-dev, libjack-jackd2-0 (= 1.9.22~dfsg-4), libjack-jackd2-dev (= 1.9.22~dfsg-4)
+Priority: optional
+Section: sound
+Filename: pool/main/j/jack2-pistomp/jack2-pistomp_1.9.22-10~pre1_arm64.deb
+Size: 455728
+SHA256: 3d77542b0adf21ed8d0fe994447bf4feb731e318847a67d467479d1066d4fc92
+SHA1: 7b962eee41db909a7b3a3e82f66bd3ca24b90df7
+MD5sum: c5ac7d30e85a1a6551d75f836c4d35b8
+Description: JACK Audio Connection Kit v2 (pi-Stomp build)
+ JACK is a low-latency audio server. This build includes the
+ pi-controller-reset stability fix and links against libdb 5.3.
+Description-md5: 
+Pistomp-Inputs: 05aaa8cbe8521c62
+Pistomp-Source-Commit: 70b29be18069caf70756c365ecb4975a89f34ba3
+Pistomp-Upstream-Commit: 80149e552b56d6d57d754dc04d119b8170d27313
+
+Package: pi-stomp
+Version: 3.4.1-0+snap202612172325
+Architecture: arm64
+Maintainer: pistomp <pistomp@example.com>
+Installed-Size: 169818
+Depends: python3, lg-pistomp, mod-host-pistomp, mod-ui, mod-midi-merger, mod-ttymidi, amidithru, jack2-pistomp, hylia, sfizz-pistomp, lcd-splash (>= 1.0-23~pre5), jack-capture, pistomp-audio (>= 1.1.0-1), pistomp-bluetooth (>= 1.0.0-3)
+Priority: optional
+Section: sound
+Filename: pool/main/p/pi-stomp/pi-stomp_3.4.1-0+snap202612172325_arm64.deb
+Size: 33935960
+SHA256: deab5b582411e5a06e65f5207921ceeee9967e121038e51097357ce917a55fb3
+SHA1: b0997471fa5ad42eb840dc8e27cbf61680c207b6
+MD5sum: 9b481b2d7da8a5b319fa161e974bea58
+Description: pi-Stomp application — guitar effects pedalboard software
+ The pi-Stomp application code, uv-managed venv, and systemd service.
+ Installs to /opt/pistomp/pi-stomp/ with a symlink at
+ /home/pistomp/pi-stomp for deploy.sh compatibility.
+ .
+ Ships .git-meta/ (origin URL, branch, built-sha) instead of a .git
+ directory. Run util/expand-git.sh on the device to seed a real git repo,
+ fetch full history and tags, and enable `git describe --dirty=*`.
+Description-md5: 
+Pistomp-Inputs: 974a6008521bb90e
+Pistomp-Source-Commit: 70b29be18069caf70756c365ecb4975a89f34ba3
+Pistomp-Upstream-Commit: 422e11cf3e3e035c60f7760f5ae0869770b24e75
+
+Package: pistomp-bluetooth
+Version: 1.0.0-3
+Architecture: arm64
+Depends: bluez
+Maintainer: pistomp <pistomp@example.com>
+Priority: optional
+Section: sound
+Filename: pool/main/p/pistomp-bluetooth/pistomp-bluetooth_1.0.0-3_arm64.deb
+Size: 2408
+SHA256: cad3e3c5bf43881463eeba86fe3ae6a2490d404d1c57594c113cd17b6ae0083c
+SHA1: 9b4beb78b442429b3641967ae81db12391d9a820
+MD5sum: 7dd414049419c45e3fa5e2043c1625a5
+Description: BLE-MIDI capability for pi-Stomp
+ Ships a bluetooth.service drop-in that starts bluetoothd with -E, which is
+ what registers bluez's BLE-MIDI GATT profile, and unblocks the rfkill soft
+ block the radio boots with — not Pi 5 specific, a Pi 3A+ boots soft-blocked
+ too, so the unblock must not be gated on board model. Once a BLE-MIDI device
+ connects, bluez publishes an ALSA seq port and jackd -X seq bridges it
+ automatically.
+ .
+ Installing this package does not turn Bluetooth on; the drop-in is inert
+ while bluetooth.service is disabled. The pi-Stomp UI owns enable/disable
+ and all pairing.
+Description-md5: 
+

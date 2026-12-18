@@ -1,0 +1,20 @@
+ Pedalboards                     ← Back
+ Guitar.pedalboard             just now
+ AllEq.pedalboard               factory
+ default.pedalboard             factory
+
+
+
+
+
+
+
+
+
+
+
+
+@0 0-39=title_fg/title_bg
+@1 0-18=sel_fg/sel_bg 31-38=accent/bg
+@2 32-38=accent/bg
+@3 32-38=accent/bg

@@ -104,3 +104,36 @@ def test_first_onfailure_unit_is_none_when_journalctl_fails() -> None:
     failed = _completed(returncode=1, stdout=_TRIGGERS, stderr=_PERMISSION_ERROR)
     with patch("subprocess.run", return_value=failed):
         assert first_onfailure_unit(_CHAIN) is None
+
+
+# Recovery restarted jack; mod-host aborted in teardown; the user re-entered recovery.
+_SESSION_CAUSED: str = """\
+mod-host.service: Main process exited, code=killed, status=6/ABRT
+mod-host.service: Failed with result 'signal'.
+mod-host.service: Triggering OnFailure= dependencies.
+pistomp-recovery.service: Deactivated successfully.
+"""
+
+
+def test_first_onfailure_unit_ignores_triggers_before_recovery_exited() -> None:
+    with patch("subprocess.run", return_value=_completed(stdout=_SESSION_CAUSED)):
+        assert first_onfailure_unit(_CHAIN) is None
+
+
+def test_first_onfailure_unit_ignores_triggers_before_a_failed_recovery() -> None:
+    log = _TRIGGERS + "pistomp-recovery.service: Failed with result 'exit-code'.\n"
+    with patch("subprocess.run", return_value=_completed(stdout=log)):
+        assert first_onfailure_unit(_CHAIN) is None
+
+
+def test_first_onfailure_unit_sees_a_crash_after_recovery_exited() -> None:
+    log = _SESSION_CAUSED + "mod-ala-pi-stomp.service: Triggering OnFailure= dependencies.\n"
+    with patch("subprocess.run", return_value=_completed(stdout=log)):
+        assert first_onfailure_unit(_CHAIN) == "mod-ala-pi-stomp"
+
+
+def test_first_onfailure_unit_reads_recovery_exits_from_the_journal() -> None:
+    with patch("subprocess.run", return_value=_completed()) as mock_run:
+        first_onfailure_unit(_CHAIN)
+    argv: list[str] = mock_run.call_args.args[0]
+    assert "pistomp-recovery.service" in argv

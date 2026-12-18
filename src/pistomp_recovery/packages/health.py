@@ -47,6 +47,9 @@ def service_journal(name: str, lines: int = 10) -> str:
 
 
 _ONFAILURE = re.compile(r"^(\S+)\.service: Triggering OnFailure= dependencies", re.M)
+_RECOVERY_EXIT = re.compile(
+    r"^pistomp-recovery\.service: (?:Deactivated successfully|Failed with result)", re.M
+)
 
 
 def first_onfailure_unit(services: list[str], since: str = "-60s") -> str | None:
@@ -55,15 +58,20 @@ def first_onfailure_unit(services: list[str], since: str = "-60s") -> str | None
     A unit that Restart= brought back has its Result reset to success, but a
     dependent stopped while it was still starting keeps a failed one. systemd's
     log names the unit that failed first.
+
+    A trigger logged before recovery's own last exit belongs to that session,
+    which may have caused it (restarting jack aborts mod-host). Journal order,
+    not timestamps: the device has no RTC and its clock jumps at boot.
     """
     args = ["sudo", "journalctl", "-b", "--since", since, "--no-pager", "--output=cat"]
-    for svc in services:
+    for svc in [*services, "pistomp-recovery"]:
         args += ["-u", f"{svc}.service"]
     result: subprocess.CompletedProcess[str] = subprocess.run(args, capture_output=True, text=True)
     if result.returncode != 0:
         logger.warning("journalctl failed: %s", result.stderr.strip())
         return None
-    for match in _ONFAILURE.finditer(result.stdout):
+    start = max((m.end() for m in _RECOVERY_EXIT.finditer(result.stdout)), default=0)
+    for match in _ONFAILURE.finditer(result.stdout, start):
         if match.group(1) in services:
             return match.group(1)
     return None

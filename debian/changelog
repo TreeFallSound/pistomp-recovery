@@ -1,3 +1,12 @@
+pistomp-recovery (0.1.0-41~pre2) trixie; urgency=medium
+
+  * The screen is drawn as a 40x15 grid of character cells from bundled
+    CP437 bitmap fonts instead of with pygame. pygame, pillow and numpy
+    are no longer bundled.
+  * The main menu is titled "Recovery and Updates".
+
+ -- Cam Gorrie <sastraxi@gmail.com>  Fri, 18 Dec 2026 05:42:50 +0000
+
 pistomp-recovery (0.1.0-41~pre1) trixie; urgency=medium
 
   * The Audio menu offers "Reset to internal audio" when jack is set to an

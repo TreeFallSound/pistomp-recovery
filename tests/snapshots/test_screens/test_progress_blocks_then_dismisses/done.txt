@@ -1,0 +1,18 @@
+
+
+
+            Update complete
+
+
+
+  ████████████████████████████████████
+
+
+
+
+
+
+ Done.
+
+@7 2-37=progress_fg/progress_bg
+@14 1-5=text_dim/bg

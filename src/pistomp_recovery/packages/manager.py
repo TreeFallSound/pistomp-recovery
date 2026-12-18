@@ -20,6 +20,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Protocol
 
+from pistomp_recovery.device import DEVICE, DevicePaths
+
 logger = logging.getLogger(__name__)
 # `apt list` output lines (LANG=C). Three shapes matter:
 #   installed, upgradable:  foo/trixie,now 2.0-1 arm64 [upgradable from: 1.0-1]
@@ -46,16 +48,16 @@ def pistomp_apt_source_files(sources_dir: str) -> list[str]:
 
 
 @contextmanager
-def _pistomp_scope() -> Generator[list[str] | None, None, None]:
+def _pistomp_scope(
+    sources_dir: Path | None = None,
+) -> Generator[list[str] | None, None, None]:
     """apt ``-o`` options that see only the pistomp sources; None without any.
 
     The package caches are kept off disk: a scoped run as root would replace
     the shared pkgcache.bin, and every unscoped apt call after it would rebuild
     the full cache in memory (22 s and 120 MB on a Pi 3A+).
     """
-    from pistomp_recovery.constants import PISTOMP_APT_SOURCE
-
-    source_files = pistomp_apt_source_files(str(Path(PISTOMP_APT_SOURCE).parent))
+    source_files = pistomp_apt_source_files(str((sources_dir or DEVICE.apt_sources_dir)))
     if not source_files:
         yield None
         return
@@ -438,8 +440,9 @@ class PacmanManager:
 class AptManager:
     """PackageManager backed by apt/dpkg (Debian, Raspbian, Ubuntu)."""
 
-    def __init__(self) -> None:
+    def __init__(self, paths: DevicePaths = DEVICE) -> None:
         self._synced: bool = False
+        self._paths: DevicePaths = paths
 
     def list_installed(self, names: tuple[str, ...]) -> dict[str, str]:
         result: subprocess.CompletedProcess[str] = subprocess.run(
@@ -474,7 +477,7 @@ class AptManager:
         # dependency until a full update. The cost is that a pistomp list
         # removed by hand keeps its suite's index until then;
         # change_apt_channel runs a full update for exactly that reason.
-        with _pistomp_scope() as scope:
+        with _pistomp_scope(self._paths.apt_sources_dir) as scope:
             if scope is None:
                 line_callback("No pistomp apt sources found.")
                 return False
@@ -531,7 +534,7 @@ class AptManager:
         # already-deployed devices. Both shapes are matched in one pass.
         # Scoped, so a Raspberry Pi archive build of a package pistomp forks
         # (rpi-preseed) is not offered as its update.
-        with _pistomp_scope() as scope:
+        with _pistomp_scope(self._paths.apt_sources_dir) as scope:
             result: subprocess.CompletedProcess[str] = subprocess.run(
                 ["apt", *(scope or []), "list"],
                 capture_output=True,
@@ -579,7 +582,7 @@ class AptManager:
         return True
 
     def install_from_cache(self, names: list[str]) -> bool:
-        cache = Path("/var/cache/apt/archives")
+        cache = self._paths.apt_cache_dir
         deb_files: list[str] = []
         for pkg in names:
             matches = sorted(cache.glob(f"{pkg}_*.deb"))
@@ -603,10 +606,7 @@ class AptManager:
         safe_ver = version.replace(":", "%3a")
         # Check factory stash before the apt cache: reprepro only keeps the
         # latest version, so the factory .deb may no longer be in the repo.
-        for search_dir in [
-            Path("/opt/pistomp/factory-debs"),
-            Path("/var/cache/apt/archives"),
-        ]:
+        for search_dir in [self._paths.factory_debs_dir, self._paths.apt_cache_dir]:
             matches = sorted(search_dir.glob(f"{name}_{safe_ver}_*.deb"))
             if matches:
                 res: subprocess.CompletedProcess[str] = subprocess.run(
@@ -658,9 +658,9 @@ class AptManager:
         return lines
 
     def discover_packages(
-        self, origin: str, lists_dir: str = "/var/lib/apt/lists"
+        self, origin: str, lists_dir: str | None = None
     ) -> tuple[str, ...]:
-        available = set(offered_versions(origin, lists_dir))
+        available = set(offered_versions(origin, lists_dir or str(self._paths.apt_lists_dir)))
         if not available:
             logger.warning("No packages found for apt origin %r", origin)
             return ()
@@ -685,10 +685,10 @@ class AptManager:
         return tuple(dirty)
 
 
-def detect_package_manager() -> PacmanManager | AptManager:
+def detect_package_manager(paths: DevicePaths = DEVICE) -> PacmanManager | AptManager:
     """Return the appropriate PackageManager for this system."""
     if shutil.which("pacman"):
         return PacmanManager()
     if shutil.which("apt-get"):
-        return AptManager()
+        return AptManager(paths)
     raise RuntimeError("No supported package manager found (expected pacman or apt-get)")

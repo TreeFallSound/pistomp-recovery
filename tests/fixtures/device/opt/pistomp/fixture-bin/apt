@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fixture apt: `apt [...] list` serves the captured device apt list.
+for arg in "$@"; do
+  if [ "$arg" = "list" ]; then exec cat "$(dirname "$0")/../../../apt/apt-list.txt"; fi
+done
+exit 1

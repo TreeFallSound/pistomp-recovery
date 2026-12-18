@@ -2,8 +2,7 @@
 
 `RecoveryAppCore` owns the LCD menu flow, screen stack, and event loop.
 It delegates all side effects (display, input, data, services) to injected
-backends via `AppBackends`.  Both the real device and the emulator construct
-the same core with different backends.
+backends via `AppBackends`.
 """
 
 from __future__ import annotations
@@ -11,10 +10,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from pathlib import Path
 from typing import Callable
-
-import pygame
 
 from pistomp_recovery import git_util
 from pistomp_recovery.backends import AppBackends
@@ -22,14 +18,12 @@ from pistomp_recovery.constants import (
     AUDIO_CARD_OVERLAYS,
     DOMAIN_PLUGINS,
     DOMAIN_SYSTEM,
-    LCD_HEIGHT,
-    LCD_WIDTH,
-    PISTOMP_EXPANDED_MARKER,
-    PISTOMP_SRC_DIR,
 )
+from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.items import Item, Row, Target
 from pistomp_recovery.packages.channel import CHANNEL_LABELS, CHANNELS
 from pistomp_recovery.service import BootMode, CrashInfo
+from pistomp_recovery.ui.grid import COLS, ROWS, Grid
 from pistomp_recovery.ui.screens import Screen
 from pistomp_recovery.ui.screens.crash import CrashScreen
 from pistomp_recovery.ui.screens.log_view import LogViewScreen
@@ -38,17 +32,11 @@ from pistomp_recovery.ui.widgets.header import ICON_BACK, ICON_EXIT
 from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 from pistomp_recovery.util import human_size
 
-_RESTART_MAX_COLS: int = 38
+_RESTART_MAX_COLS: int = COLS - 2
 
 logger = logging.getLogger(__name__)
 
 POLL_INTERVAL: float = 0.03
-
-# Dirty clips whose estimated SPI transfer time is at or below this budget are
-# pushed inline (one push per change, e.g. a selection scan). Larger clips
-# coalesce into a single deferred flush on the next poll tick. Mirrors
-# pi-stomp's PanelStack.INLINE_BUDGET_MS.
-INLINE_BUDGET_MS: float = 8.0
 
 MODE_CHECKPOINT: str = "checkpoint"
 MODE_FACTORY: str = "factory"
@@ -68,8 +56,10 @@ class RecoveryAppCore:
         self,
         backends: AppBackends,
         crash_info: CrashInfo,
+        paths: DevicePaths = DEVICE,
     ) -> None:
         self._backends: AppBackends = backends
+        self._paths: DevicePaths = paths
         self._crash_info: CrashInfo = crash_info
         self._boot_mode: BootMode = crash_info.boot_mode
         self._running: bool = True
@@ -80,16 +70,12 @@ class RecoveryAppCore:
         # Starts full-screen-pending so the first frame draws.
         self._lcd_needs_update: bool = True
         self._pending_lcd_clip: Box | None = None
-        # Rects pushed inline this tick (drawn + sent to display immediately).
-        # Collected so _flush_dirty can pass them to post_draw even when there
-        # is no deferred clip.
-        self._inline_rects: list[Box] = []
         self._screen_stack: list[Screen] = []
         self._main_menu: MenuScreen | None = None
         self._unverified: tuple[str, ...] = ()
 
     def _mark_dirty(self, rect: Box | None = None) -> None:
-        """Draw a dirty region and push inline or coalesce for the next tick."""
+        """Record a dirty region; drawing and pushing happen on the main loop."""
         if rect is None or (self._lcd_needs_update and self._pending_lcd_clip is None):
             # Full-screen pending (push/pop/thread) — always deferred.
             self._pending_lcd_clip = None
@@ -98,16 +84,6 @@ class RecoveryAppCore:
 
         if rect.is_empty():
             return
-
-        # Draw just this clip now; the surface stays authoritative.
-        self.draw_current_screen(rect)
-
-        if self._backends.display.transfer_ms(rect) <= INLINE_BUDGET_MS:
-            self._backends.display.update(self.surface, [rect])
-            self._inline_rects.append(rect)
-            return
-
-        # Coalesce into the pending push.
         if self._pending_lcd_clip is None:
             self._pending_lcd_clip = rect
         else:
@@ -115,8 +91,8 @@ class RecoveryAppCore:
         self._lcd_needs_update = True
 
     @property
-    def surface(self) -> pygame.Surface:
-        return self._backends.display.surface
+    def grid(self) -> Grid:
+        return self._backends.display.grid
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -134,14 +110,14 @@ class RecoveryAppCore:
             def _show_log() -> None:
                 log_lines = self._crash_info.crash_log_full.strip().split("\n")
                 log_screen = LogViewScreen(
-                    self.surface,
+                    self.grid,
                     log_lines,
                     on_back=self.pop_screen,
                 )
                 self.push_screen(log_screen)
 
             screen: CrashScreen = CrashScreen(
-                self.surface,
+                self.grid,
                 on_resume=self._resume_main_app,
                 on_recovery=self._show_main_menu,
                 on_show_log=_show_log,
@@ -158,53 +134,28 @@ class RecoveryAppCore:
     def stop(self) -> None:
         self._running = False
 
-    def run(
-        self,
-        *,
-        pre_poll: Callable[[], bool] | None = None,
-        post_draw: Callable[[list[Box]], None] | None = None,
-    ) -> None:
+    def run(self) -> None:
         while self._running:
-            if pre_poll is not None and not pre_poll():
-                break
             events: list[InputEvent] = self._backends.input.poll()
             for event in events:
                 self.handle_event(event)
-            self._flush_dirty(post_draw)
+            self._flush_dirty()
             time.sleep(POLL_INTERVAL)
 
-    def _flush_dirty(self, post_draw: Callable[[list[Box]], None] | None = None) -> None:
-        """Flush any coalesced or full-screen pending push to the display.
-
-        Mirrors pi-stomp's ``PanelStack.poll_updates`` + ``_flush_lcd``.
-        Inline pushes already happened in ``_mark_dirty``; this handles the
-        deferred path. Also collects all rects pushed this tick and hands
-        them to ``post_draw`` so the emulator window can partial-flip.
-        """
-        inline = self._inline_rects
-        self._inline_rects = []
-
+    def _flush_dirty(self) -> None:
+        """Draw the pending region (if any) and push it to the display."""
         if not self._lcd_needs_update:
-            if inline and post_draw is not None:
-                post_draw(inline)
             return
-
         clip = self._pending_lcd_clip
         self._pending_lcd_clip = None
         self._lcd_needs_update = False
-
         if clip is None:
-            # Full-screen: draw now (push/pop/thread didn't draw at dirty time).
-            full = Box(0, 0, LCD_WIDTH, LCD_HEIGHT)
+            full = Box(0, 0, COLS, ROWS)
             self.draw_current_screen(full)
-            self._backends.display.update(self.surface, [full])
-            if post_draw is not None:
-                post_draw([full])
+            self._backends.display.update([full])
         else:
-            # Coalesced rect: surface already drawn, just push.
-            self._backends.display.update(self.surface, [clip])
-            if post_draw is not None:
-                post_draw(inline + [clip])
+            self.draw_current_screen(clip)
+            self._backends.display.update([clip])
 
     def cleanup(self) -> None:
         self._backends.input.stop()
@@ -257,7 +208,7 @@ class RecoveryAppCore:
             else Target(ICON_EXIT, self._resume_main_app)
         )
         screen: MenuScreen = MenuScreen(
-            self.surface,
+            self.grid,
             title,
             rows,
             icon,
@@ -328,9 +279,7 @@ class RecoveryAppCore:
         return rows
 
     def _show_main_menu(self) -> None:
-        services = self._backends.services
-        title: str = f"Recovery! {services.recovery_sha()}"
-        menu = self._push_menu(title, self._build_main_menu_rows(), back=False)
+        menu = self._push_menu("Recovery and Updates", self._build_main_menu_rows(), back=False)
         self._main_menu = menu
 
         def _check() -> None:
@@ -807,19 +756,17 @@ class RecoveryAppCore:
 
     # -- package install with progress --------------------------------------
 
-    @staticmethod
-    def _pi_stomp_expanded() -> bool:
+    def _pi_stomp_expanded(self) -> bool:
         """True if the pi-stomp source tree has an expanded git repo.
 
         When set (by util/expand-git.sh), apt upgrades would overwrite the
         developer's git-managed tree; recovery refuses pi-stomp updates.
         """
-        return Path(PISTOMP_EXPANDED_MARKER).exists()
+        return self._paths.pistomp_expanded_marker.exists()
 
-    @staticmethod
-    def _pi_stomp_local_status() -> tuple[str, bool] | None:
+    def _pi_stomp_local_status(self) -> tuple[str, bool] | None:
         """Return ``(short_hash, is_dirty)`` for the pi-stomp source tree."""
-        return git_util.local_status(Path(PISTOMP_SRC_DIR))
+        return git_util.local_status(self._paths.pistomp_src_dir)
 
     def _install_packages(self, packages: list[str]) -> None:
         screen: Screen | None = self.current_screen()

@@ -2,14 +2,13 @@ from __future__ import annotations
 
 from typing import Callable
 
-import pygame
-
+from pistomp_recovery.ui.grid import Grid
 from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 
 
 class Screen:
-    def __init__(self, surface: pygame.Surface) -> None:
-        self._surface: pygame.Surface = surface
+    def __init__(self, grid: Grid) -> None:
+        self._grid: Grid = grid
         self._on_back: Callable[[], None] | None = None
 
     def draw(self, clip: Box | None = None) -> None:

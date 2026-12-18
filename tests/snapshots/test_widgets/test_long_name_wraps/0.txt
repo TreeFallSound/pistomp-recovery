@@ -1,0 +1,23 @@
+
+
+
+
+    ╔══════════════════════════════╗
+    ║           Rollback           ║
+    ║ My-Very-Long-Pedalboard-Name ║
+    ║        to last stamp?        ║
+    ║                              ║
+    ║      No              Yes     ║
+    ╚══════════════════════════════╝
+
+
+
+
+
+@5 36=shadow/shadow
+@6 36=shadow/shadow
+@7 36=shadow/shadow
+@8 36=shadow/shadow
+@9 10-13=sel_fg/sel_bg 36=shadow/shadow
+@10 36=shadow/shadow
+@11 5-36=shadow/shadow

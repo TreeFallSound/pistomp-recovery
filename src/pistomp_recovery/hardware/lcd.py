@@ -4,18 +4,15 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import Protocol, cast
 
-import numpy
-
-from pistomp_recovery.constants import INIT_STAMP, LCD_HEIGHT, LCD_WIDTH
+from pistomp_recovery.constants import LCD_HEIGHT, LCD_WIDTH
+from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.hardware.version import is_v2
 from pistomp_recovery.spi_timing import transfer_ms as spi_transfer_ms
+from pistomp_recovery.ui.grid import CELL_H, CELL_W, Grid
+from pistomp_recovery.ui.raster import rasterise
 from pistomp_recovery.ui.widgets.misc import Box, union_rects
-
-if TYPE_CHECKING:
-    import pygame
 
 logger = logging.getLogger(__name__)
 
@@ -67,22 +64,23 @@ class LcdSpi:
     """ILI9341 SPI LCD driver, ported from ``../pi-stomp/uilib/lcd_ili9341.py``.
 
     The panel is driven landscape-native: ``__init__`` rewrites MADCTL to
-    ``0xE8`` (flip) or ``0x28`` (non-flip) so a 320x240 pygame surface maps
+    ``0xE8`` (flip) or ``0x28`` (non-flip) so the 320x240 cell grid maps
     straight onto the panel address window with no per-push rotation or
-    coordinate swap. Full and partial pushes share one code path — subsurface
-    -> RGB565 pack via numpy -> ``_block_fast`` (single SPI lock/CS, ``os.write``
-    chunked by ``SPIDEV_BUFSIZ``). This is the proven pi-stomp implementation;
-    do not reinvent a blit path here.
+    coordinate swap. Full and partial pushes share one code path — rasterise
+    cells -> RGB565 bytes -> ``_block_fast`` (single SPI lock/CS, ``os.write``
+    chunked by ``SPIDEV_BUFSIZ``).
     """
 
-    def __init__(self, baudrate: int = 80_000_000, flip: bool = True) -> None:
+    def __init__(
+        self, baudrate: int = 80_000_000, flip: bool = True, paths: DevicePaths = DEVICE
+    ) -> None:
         self._baudrate: int = baudrate
         self._flip: bool = flip
+        self._paths: DevicePaths = paths
         self._disp: object | None = None
         self._cs_pin: object | None = None
         self._dc_pin: object | None = None
         self._lock: threading.Lock = threading.Lock()
-        self._pixels: "object | None" = None  # numpy.ndarray, allocated in init()
 
     @property
     def width(self) -> int:
@@ -94,7 +92,7 @@ class LcdSpi:
 
     @property
     def has_system_splash(self) -> bool:
-        return Path(INIT_STAMP).exists()
+        return self._paths.init_stamp.exists()
 
     @staticmethod
     def is_v2() -> bool:
@@ -141,12 +139,11 @@ class LcdSpi:
         madctl: int = self._madctl_for(self._flip)
         self._disp.write(0x36, bytes([madctl]))  # type: ignore[union-attr]
 
-        self._pixels = numpy.empty((LCD_HEIGHT, LCD_WIDTH, 2), dtype=numpy.uint8)
         logger.info("LCD initialized: %dx%d (flip=%s)", LCD_WIDTH, LCD_HEIGHT, self._flip)
 
     def _create_stamp(self) -> None:
         try:
-            Path(INIT_STAMP).touch()
+            self._paths.init_stamp.touch()
         except OSError:
             pass
 
@@ -221,48 +218,30 @@ class LcdSpi:
                 cs.value = not spi_dev.cs_active_value  # type: ignore[union-attr]
             spi.unlock()  # type: ignore[union-attr]
 
-    def update(self, surface: pygame.Surface, rects: list[Box] | None = None) -> None:
-        """Push (a sub-rect of) the composed pygame surface to the LCD.
+    def update(self, grid: Grid, rects: list[Box] | None = None) -> None:
+        """Push (a sub-rect of) the cell grid to the LCD as RGB565.
 
-        Converts surface -> RGB565 via numpy and writes via ``_block_fast``.
-        The panel runs landscape-native (MADCTL set in ``init``) so surface
-        coords map straight to the panel address window — no rotation, no
-        coordinate swap, one path for full and partial pushes.
+        Rects are cells; the rasteriser turns them into RGB565 bytes and
+        ``_block_fast`` writes the panel window.
         """
         with self._lock:
             if self._disp is None:
                 return
 
-            import pygame
-
             dirty: Box | None = union_rects(rects) if rects else None
             if dirty is not None and dirty.is_empty():
                 return
             if dirty is None:
-                dirty = Box(0, 0, LCD_WIDTH, LCD_HEIGHT)
-
-            img_width, img_height = surface.get_size()
-            x1, y1 = dirty.x, dirty.y
-            x1 = max(0, min(x1, img_width))
-            y1 = max(0, min(y1, img_height))
-            x2 = max(x1, min(dirty.right, img_width))
-            y2 = max(y1, min(dirty.bottom, img_height))
-            if x2 <= x1 or y2 <= y1:
+                dirty = Box(0, 0, grid.cols, grid.rows)
+            dirty = dirty.clip(Box(0, 0, grid.cols, grid.rows))
+            if dirty is None:
                 return
 
-            cropped = x1 != 0 or y1 != 0 or x2 != img_width or y2 != img_height
-            sub = surface.subsurface(pygame.Rect(x1, y1, x2 - x1, y2 - y1)) if cropped else surface
-
-            sw, sh = sub.get_size()
-
-            arr = pygame.surfarray.pixels3d(sub).transpose(1, 0, 2)
-            pix = self._pixels[:sh, :sw]  # type: ignore[index]
-            g = arr[:, :, 1]
-            pix[:, :, 0] = (arr[:, :, 0] & 0xF8) | (g >> 5)
-            pix[:, :, 1] = ((g & 0x1C) << 3) | (arr[:, :, 2] >> 3)
-            pixels_bytes: bytes = pix.tobytes()
-
-            self._disp._block(x1, y1, x1 + sw - 1, y1 + sh - 1, pixels_bytes)  # type: ignore[union-attr]
+            pixels_bytes: bytes = rasterise(grid, dirty)
+            x0, y0 = dirty.x * CELL_W, dirty.y * CELL_H
+            x1 = x0 + dirty.w * CELL_W - 1
+            y1 = y0 + dirty.h * CELL_H - 1
+            self._disp._block(x0, y0, x1, y1, pixels_bytes)  # type: ignore[union-attr]
 
     def cleanup(self) -> None:
         """Release GPIO pins so the next process (lcd-splash) can claim them."""
@@ -282,9 +261,9 @@ class LcdSpi:
             self._disp.fill(0)  # type: ignore[union-attr]
 
     def transfer_ms(self, rect: Box | None = None) -> float:
-        """Estimated milliseconds to push ``rect`` (or the whole panel) over SPI."""
+        """Estimated milliseconds to push ``rect`` (cell coords; None = full panel)."""
         if rect is None:
             pixels: int = LCD_WIDTH * LCD_HEIGHT
         else:
-            pixels = max(0, rect.w) * max(0, rect.h)
+            pixels = max(0, rect.w) * CELL_W * max(0, rect.h) * CELL_H
         return spi_transfer_ms(pixels, float(self._baudrate))

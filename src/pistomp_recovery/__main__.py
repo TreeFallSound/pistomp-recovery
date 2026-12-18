@@ -8,7 +8,6 @@ import signal
 
 from pistomp_recovery.app import RecoveryAppCore
 from pistomp_recovery.backends_real import make_real_backends
-from pistomp_recovery.facet import register_default_facets
 from pistomp_recovery.service import BootMode, CrashInfo, diagnose_crash
 
 logger = logging.getLogger(__name__)
@@ -46,7 +45,6 @@ def main(args: list[str] | None = None) -> None:
     elif parsed.force_menu:
         crash_info.boot_mode = BootMode.USER_RECOVERY
 
-    register_default_facets()
     backends = make_real_backends()
     app: RecoveryAppCore = RecoveryAppCore(backends, crash_info)
 

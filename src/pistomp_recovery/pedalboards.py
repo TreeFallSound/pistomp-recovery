@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from pistomp_recovery import git_util
-from pistomp_recovery.constants import PEDALBOARDS_DIR
+from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.facet import RollbackTarget
 from pistomp_recovery.items import Action, Item
 from pistomp_recovery.util import human_time
@@ -26,10 +26,9 @@ class PedalboardFacet:
     """Recovery facet for the pedalboards git repo."""
 
     name = "pedalboards"
-    default_path: Path = Path(PEDALBOARDS_DIR)
 
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = path or self.default_path
+    def __init__(self, paths: DevicePaths = DEVICE) -> None:
+        self.path: Path = paths.pedalboards_dir
 
     def init(self, path: Path | None = None) -> None:
         target = path or self.path
@@ -151,6 +150,6 @@ class PedalboardFacet:
         return []
 
 
-def make_pedalboard_facet(path: Path | None = None) -> PedalboardFacet:
+def make_pedalboard_facet(paths: DevicePaths = DEVICE) -> PedalboardFacet:
     """Return a fresh pedalboard facet for registration by an entry point."""
-    return PedalboardFacet(path)
+    return PedalboardFacet(paths)

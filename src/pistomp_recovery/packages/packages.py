@@ -5,10 +5,7 @@ import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pistomp_recovery.constants import (
-    FACTORY_PACKAGES_FILE,
-    PACKAGES_STAMP_FILE,
-)
+from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.facet import RollbackTarget
 from pistomp_recovery.items import Action, Item
 from pistomp_recovery.packages.manager import PackageManager, detect_package_manager
@@ -22,18 +19,25 @@ class PackageFacet:
 
     name = "packages"
 
-    def __init__(self, manager: PackageManager, packages: tuple[str, ...]) -> None:
+    def __init__(
+        self,
+        manager: PackageManager,
+        packages: tuple[str, ...],
+        paths: DevicePaths = DEVICE,
+    ) -> None:
         self._manager = manager
         self._packages = packages
+        self._stamp_file: Path = paths.packages_stamp_file
+        self._factory_file: Path = paths.factory_packages_file
 
     def init(self) -> None:
-        Path(PACKAGES_STAMP_FILE).parent.mkdir(parents=True, exist_ok=True)
+        self._stamp_file.parent.mkdir(parents=True, exist_ok=True)
 
     def _collect_versions(self) -> dict[str, str]:
         return self._manager.list_installed(self._packages)
 
     def _read_stamp_file(self) -> dict[str, str]:
-        path = Path(PACKAGES_STAMP_FILE)
+        path = self._stamp_file
         if not path.exists():
             return {}
         try:
@@ -43,7 +47,7 @@ class PackageFacet:
             return {}
 
     def _read_factory_file(self) -> dict[str, str]:
-        path = Path(FACTORY_PACKAGES_FILE)
+        path = self._factory_file
         if not path.exists():
             return {}
         try:
@@ -54,7 +58,7 @@ class PackageFacet:
 
     def _write_stamp_file(self) -> None:
         versions = self._collect_versions()
-        path = Path(PACKAGES_STAMP_FILE)
+        path = self._stamp_file
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(versions, indent=2, sort_keys=True))
 
@@ -105,7 +109,7 @@ class PackageFacet:
         factory = self._read_factory_file()
 
         stamp_time: datetime | None = None
-        stamp_path = Path(PACKAGES_STAMP_FILE)
+        stamp_path = self._stamp_file
         if stamp_path.exists():
             try:
                 stamp_time = datetime.fromtimestamp(stamp_path.stat().st_mtime, tz=timezone.utc)
@@ -165,17 +169,17 @@ class PackageFacet:
 def make_package_facet(
     manager: PackageManager | None = None,
     packages: tuple[str, ...] | None = None,
+    paths: DevicePaths = DEVICE,
 ) -> PackageFacet:
     """Return a PackageFacet, auto-detecting the distro if manager is not given."""
     if manager is None:
-        manager = detect_package_manager()
-
+        manager = detect_package_manager(paths)
     if packages is None:
         from pistomp_recovery.constants import PISTOMP_APT_ORIGIN
 
         packages = manager.discover_packages(PISTOMP_APT_ORIGIN)
 
-    return PackageFacet(manager, packages)
+    return PackageFacet(manager, packages, paths)
 
 
 # Public re-exports used by backends and entry points.

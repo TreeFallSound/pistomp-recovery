@@ -1,0 +1,18 @@
+ Pedalboards                     ← Back
+ foo.pedalboard                 factory
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+@0 0-31=title_fg/title_bg
+@1 1-14=disabled/bg 32-38=accent/bg

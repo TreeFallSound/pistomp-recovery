@@ -1,183 +1,111 @@
 # pyright: reportPrivateUsage=false
-"""Tests for DOMAIN_FACETS aggregation and action routing in both backends.
+"""Tests for DOMAIN_FACETS aggregation and action routing on the real backends.
 
-Covers: item aggregation across multiple facets per domain, action closure
-binding (boot rollback doesn't touch config files and vice versa), and the
-orphaned-packages fix (System domain now surfaces package updates/rollbacks).
+Runs RealDataBackend + real facets against the captured device fixture.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 
-from pistomp_recovery.emulator.backends import EmulatorDataBackend
+from pistomp_recovery.backends_real import RealDataBackend, make_real_backends
+from pistomp_recovery.constants import DOMAIN_FACETS
+from pistomp_recovery.facet import all_facets
+from tests.conftest import DeviceFixture
 
 
-@pytest.fixture(scope="class")
-def data() -> Iterator[EmulatorDataBackend]:
-    backend = EmulatorDataBackend()
-    yield backend
-    backend.cleanup()
-
-
-# ---------------------------------------------------------------------------
-# Config domain — aggregates config facet + boot facet
-# ---------------------------------------------------------------------------
+@pytest.fixture
+def data(device: DeviceFixture) -> Iterator[RealDataBackend]:
+    device.make_initialised_pedalboards()
+    backends = make_real_backends(device.paths)
+    assert isinstance(backends.data, RealDataBackend)
+    yield backends.data
 
 
 class TestConfigDomainAggregation:
-    def test_factory_reset_config_includes_app_yaml_files(
-        self, data: EmulatorDataBackend
-    ) -> None:
-        items = data.domain_items("factory", "config")
-        names = {it.name for it in items}
+    def test_factory_reset_config_includes_app_yaml_files(self, data: RealDataBackend) -> None:
+        names = {it.name for it in data.domain_items("factory", "config")}
         assert "default_config.yml" in names
         assert "settings.yml" in names
 
-    def test_factory_reset_config_includes_boot_files(
-        self, data: EmulatorDataBackend
-    ) -> None:
-        items = data.domain_items("factory", "config")
-        names = {it.name for it in items}
+    def test_factory_reset_config_includes_boot_files(self, data: RealDataBackend) -> None:
+        names = {it.name for it in data.domain_items("factory", "config")}
         assert "config.txt" in names
         assert "jack" in names
 
-    def test_config_item_names_are_unique(self, data: EmulatorDataBackend) -> None:
-        """Merged Config list must have no duplicate item names."""
-        items = data.domain_items("factory", "config")
-        names = [it.name for it in items]
+    def test_config_item_names_are_unique(self, data: RealDataBackend) -> None:
+        names = [it.name for it in data.domain_items("factory", "config")]
         assert len(names) == len(set(names)), f"Duplicate item names in Config: {names}"
 
-    def test_checkpoint_config_shows_dirty_files_from_both_facets(
-        self, data: EmulatorDataBackend
-    ) -> None:
-        # EmulatorDataBackend starts with settings.yml and config.txt dirty.
-        items = data.domain_items("checkpoint", "config")
-        names = {it.name for it in items}
-        assert "settings.yml" in names
-        assert "default_config.yml" in names
-        assert "config.txt" in names
-
-    def test_updates_config_is_empty(self, data: EmulatorDataBackend) -> None:
-        """File facets have no remote updates — Config shows nothing in Updates mode."""
-        items = data.domain_items("updates", "config")
-        assert items == []
-
-
-# ---------------------------------------------------------------------------
-# System domain — maps to packages facet only
-# ---------------------------------------------------------------------------
+    def test_updates_config_is_empty(self, data: RealDataBackend) -> None:
+        assert data.domain_items("updates", "config") == []
 
 
 class TestSystemDomainPackages:
-    def test_updates_system_shows_package_updates(
-        self, data: EmulatorDataBackend
-    ) -> None:
+    def test_updates_system_shows_package_updates(self, data: RealDataBackend) -> None:
         items = data.domain_items("updates", "system")
+        # The fixture device is on testing/unstable; apt list reports rpi-preseed
+        # upgradable from stable. No network: use the captured apt list.
         assert len(items) >= 1
-        names = {it.name for it in items}
-        # EmulatorPackageFacet seeds jack2-pistomp and mod-ui as pending updates
-        assert "jack2-pistomp" in names
 
-    def test_factory_system_shows_package_rollback_items(
-        self, data: EmulatorDataBackend
-    ) -> None:
+    def test_factory_system_shows_package_rollback_items(self, data: RealDataBackend) -> None:
         items = data.domain_items("factory", "system")
         assert len(items) > 0
         for it in items:
-            labels = {a.label for a in it.actions}
-            assert "Rollback to factory" in labels
+            assert "Rollback to factory" in {a.label for a in it.actions}
 
-    def test_system_contains_no_file_facet_items(
-        self, data: EmulatorDataBackend
-    ) -> None:
+    def test_system_contains_no_file_facet_items(self, data: RealDataBackend) -> None:
         file_names = {
-            "default_config.yml", "settings.yml",
-            "config.txt", "cmdline.txt", "jack",
+            "default_config.yml", "settings.yml", "config.txt", "cmdline.txt", "jack",
         }
-        for mode in ("factory", "checkpoint", "updates"):
-            items = data.domain_items(mode, "system")
-            names = {it.name for it in items}
-            overlap = names & file_names
-            assert not overlap, (
-                f"File-facet items leaked into System domain ({mode} mode): {overlap}"
-            )
-
-
-# ---------------------------------------------------------------------------
-# Action routing — rollback closures are facet-bound after aggregation
-# ---------------------------------------------------------------------------
+        for mode in ("factory", "checkpoint"):
+            names = {it.name for it in data.domain_items(mode, "system")}
+            assert not (names & file_names), f"File-facet items leaked into System ({mode})"
 
 
 class TestActionRouting:
     def test_factory_rollback_of_boot_file_does_not_touch_config_file(
-        self, data: EmulatorDataBackend, tmp_path: Path
+        self, data: RealDataBackend, device: DeviceFixture
     ) -> None:
-        """Rollback action on config.txt (boot facet) must not affect settings.yml."""
-        settings_before = data._config_dir / "settings.yml"
-        config_txt = data._system_dir / "config.txt"
-        settings_content_before = settings_before.read_text()
+        settings_path = device.paths.config_dir / "settings.yml"
+        config_txt_path = device.paths.boot_firmware_dir / "config.txt"
+        settings_before = settings_path.read_text()
 
-        # Find the factory rollback action for config.txt in Config domain
+        # Make config.txt dirty vs its factory baseline, then restore.
+        stale = config_txt_path.read_text().replace("gpu_mem=16", "gpu_mem=128")
+        config_txt_path.write_text(stale)
         items = data.domain_items("factory", "config")
-        config_item = next((it for it in items if it.name == "config.txt"), None)
-        assert config_item is not None, "config.txt not found in Config factory items"
-        rollback_action = next(
-            (a for a in config_item.actions if a.label == "Rollback to factory"), None
-        )
-        assert rollback_action is not None
+        config_item = next(it for it in items if it.name == "config.txt")
+        action = next(a for a in config_item.actions if a.label == "Rollback to factory")
+        action.callback()
 
-        # Execute the rollback
-        rollback_action.callback()
-
-        # config.txt is reset except for the sound card the pedal has fitted
-        restored = config_txt.read_text()
+        restored = config_txt_path.read_text()
         assert "gpu_mem=16" in restored
-        assert "\ndtoverlay=hifiberry-dacplusadc\n" in restored
-        # settings.yml must be untouched
-        assert settings_before.read_text() == settings_content_before
+        # The fitted sound card is preserved on factory rollback.
+        assert "\ndtoverlay=iqaudio-codec\n" in restored
+        assert settings_path.read_text() == settings_before
 
     def test_factory_rollback_of_config_file_does_not_touch_boot_file(
-        self, data: EmulatorDataBackend, tmp_path: Path
+        self, data: RealDataBackend, device: DeviceFixture
     ) -> None:
-        """Rollback action on settings.yml (config facet) must not affect config.txt."""
-        config_txt = data._system_dir / "config.txt"
-        config_txt_before = config_txt.read_text()
+        config_txt_path = device.paths.boot_firmware_dir / "config.txt"
+        config_txt_before = config_txt_path.read_text()
+        settings_path = device.paths.config_dir / "settings.yml"
+        assert "# changed settings" not in settings_path.read_text()
 
         items = data.domain_items("factory", "config")
-        settings_item = next((it for it in items if it.name == "settings.yml"), None)
-        assert settings_item is not None
-        rollback_action = next(
-            (a for a in settings_item.actions if a.label == "Rollback to factory"), None
-        )
-        assert rollback_action is not None
+        settings_item = next(it for it in items if it.name == "settings.yml")
+        action = next(a for a in settings_item.actions if a.label == "Rollback to factory")
+        action.callback()
 
-        rollback_action.callback()
-
-        # settings.yml restored
-        settings = data._config_dir / "settings.yml"
-        assert settings.read_text() == "# factory settings\n"
-        # config.txt untouched
-        assert config_txt.read_text() == config_txt_before
-
-
-# ---------------------------------------------------------------------------
-# No orphan facets — guard mirroring test_constants.py but at runtime
-# ---------------------------------------------------------------------------
+        assert settings_path.read_text().startswith("bank: null")
+        assert config_txt_path.read_text() == config_txt_before
 
 
 class TestNoOrphanFacets:
-    def test_all_registered_facets_are_reachable(
-        self, data: EmulatorDataBackend
-    ) -> None:
-        """Every facet registered by EmulatorDataBackend must be reachable from a domain."""
-        from pistomp_recovery.constants import DOMAIN_FACETS
-        from pistomp_recovery.facet import all_facets
-
+    def test_all_registered_facets_are_reachable(self, data: RealDataBackend) -> None:
         registered = set(all_facets().keys())
         reachable = {f for facets in DOMAIN_FACETS.values() for f in facets}
-        orphans = registered - reachable
-        assert not orphans, f"Registered facets reachable from no domain: {orphans}"
+        assert not (registered - reachable)

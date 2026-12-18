@@ -1,0 +1,20 @@
+Origin: pistomp
+Label: pistomp
+Suite: trixie
+Codename: trixie
+Date: Fri, 18 Dec 2026 00:22:30 UTC
+Architectures: arm64
+Components: main
+Description: pi-Stomp custom packages
+MD5Sum:
+ 3b6093c5818571e6d3076ecab1aeaf1d 22680 main/binary-arm64/Packages
+ 49e99d4e48679afb5e8d614e13ec823e 8671 main/binary-arm64/Packages.gz
+ b33f5ead93a405da7b9d53fe483eef51 121 main/binary-arm64/Release
+SHA1:
+ 58e421583e5b986dfce552dd6f2cc1cb3d761cd9 22680 main/binary-arm64/Packages
+ 089a4da557ade1d682e93b968545f69c2e6f6526 8671 main/binary-arm64/Packages.gz
+ 463e98733eb7c8a4e6196a89cd97fb8a98cc506b 121 main/binary-arm64/Release
+SHA256:
+ 26c484e0dbf2a5fa230d4836e32da83a5536ffdfb393133de921691b302cffe4 22680 main/binary-arm64/Packages
+ aa186df5e5c43bd8ba405c7c182ae12c03d5526b92091919b819f48ff48d5f1e 8671 main/binary-arm64/Packages.gz
+ d4d116e6231ec45588691a5e5c77dd6131adbf53509df7964a3bb5ca52b5f980 121 main/binary-arm64/Release

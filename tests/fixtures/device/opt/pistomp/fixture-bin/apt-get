@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fixture apt-get: `update` streams captured apt output and succeeds.
+case "$*" in
+  *update*) echo "Hit:1 https://treefallsound.github.io/pi-gen-pistomp trixie InRelease"; echo "Reading package lists..."; exit 0 ;;
+  *install*) echo "Setting up packages..."; exit 0 ;;
+esac
+exit 0

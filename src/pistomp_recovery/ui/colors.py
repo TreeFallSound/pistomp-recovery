@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-Color = tuple[int, int, int] | tuple[int, int, int, int]
+Color = tuple[int, int, int]
 
 ColorName = Literal[
     "bg",
@@ -20,14 +20,15 @@ ColorName = Literal[
     "divider",
     "progress_bg",
     "progress_fg",
-    "overlay",
+    "shadow",
 ]
 
 # Softened EGA / QBASIC IDE palette. The classic IDE was a deep EGA blue
 # (#0000AA) with bright text and a light-gray menu bar; this brightens the
 # blue and warms the whites a touch so it stays legible on the small ILI9341.
 # Selection is reverse video (light box, blue text) rather than a coloured
-# highlight, matching DOS-era list boxes.
+# highlight, matching DOS-era list boxes. ``shadow`` is the solid black of the
+# classic DOS drop shadow.
 COLORS: dict[ColorName, Color] = {
     "bg": (26, 26, 140),         # softened EGA blue background
     "text": (240, 240, 240),     # bright body text
@@ -44,5 +45,5 @@ COLORS: dict[ColorName, Color] = {
     "divider": (70, 70, 150),
     "progress_bg": (20, 20, 90),
     "progress_fg": (90, 230, 230),
-    "overlay": (0, 0, 0, 150),
+    "shadow": (0, 0, 0),
 }

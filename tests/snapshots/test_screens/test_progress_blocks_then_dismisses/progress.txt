@@ -1,0 +1,18 @@
+
+
+
+             Downloading...
+
+
+
+  ████████████████████████████████████
+
+
+
+
+
+
+ Downloading 2 package(s)...
+
+@7 2-19=progress_fg/progress_bg 20-37=progress_bg/progress_bg
+@14 1-27=text_dim/bg

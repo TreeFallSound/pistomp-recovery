@@ -4,24 +4,25 @@ import logging
 from pathlib import Path
 
 from pistomp_recovery import audio_card, git_util, privileged
-from pistomp_recovery.constants import BOOT_FIRMWARE_DIR, RECOVERY_DIR
+from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.facet import RollbackTarget
 from pistomp_recovery.file_facet import FileFacet, TrackedFile
 
 logger = logging.getLogger(__name__)
 
-BOOT_REPO: Path = Path(RECOVERY_DIR) / "system.git"
-
 CONFIG_TXT = "config.txt"
 ALSA_STATE = "asound.state"
 
-BOOT_FILES: tuple[TrackedFile, ...] = (
-    TrackedFile(CONFIG_TXT, Path(BOOT_FIRMWARE_DIR) / "config.txt"),
-    TrackedFile("cmdline.txt", Path(BOOT_FIRMWARE_DIR) / "cmdline.txt"),
-    TrackedFile("pistomp.conf", Path(BOOT_FIRMWARE_DIR) / "pistomp.conf"),
-    TrackedFile("jack", Path("/etc/default/jack")),
-    TrackedFile(ALSA_STATE, Path("/var/lib/alsa/asound.state")),
-)
+
+def boot_files(paths: DevicePaths = DEVICE) -> tuple[TrackedFile, ...]:
+    fw = paths.boot_firmware_dir
+    return (
+        TrackedFile(CONFIG_TXT, fw / "config.txt"),
+        TrackedFile("cmdline.txt", fw / "cmdline.txt"),
+        TrackedFile("pistomp.conf", fw / "pistomp.conf"),
+        TrackedFile("jack", paths.jack_defaults),
+        TrackedFile(ALSA_STATE, paths.alsa_state_file),
+    )
 
 # Recovery releases through 0.1.0-32 tracked /boot/config.txt and
 # /boot/cmdline.txt, where the image writes a "moved to /boot/firmware"
@@ -42,6 +43,17 @@ class BootFacet(FileFacet):
     baselines are adopted from the live file on devices whose repository was
     written by a recovery release that tracked different paths.
     """
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        repo_dir: Path,
+        files: tuple[TrackedFile, ...],
+        seed_script: Path | None = None,
+    ) -> None:
+        super().__init__(name=name, repo_dir=repo_dir, files=files)
+        self._seed_script: Path | None = seed_script
 
     def _restore_to_live(self, file: TrackedFile, target: RollbackTarget) -> None:
         """
@@ -92,7 +104,7 @@ class BootFacet(FileFacet):
                 "cannot identify the fitted audio card; leaving %s as-is", file.name
             )
             return
-        proc = privileged.seed_alsa_state(fitted)
+        proc = privileged.seed_alsa_state(fitted, self._seed_script)
         if proc.returncode != 0:
             logger.warning(
                 "seed.sh %s failed (rc=%d); leaving %s as-is",
@@ -130,6 +142,11 @@ class BootFacet(FileFacet):
         git_util.git("checkout", git_util.DEVICE_BRANCH, cwd=self.repo_dir)
 
 
-def make_boot_facet() -> BootFacet:
+def make_boot_facet(paths: DevicePaths = DEVICE) -> BootFacet:
     """Return a boot facet for registration by an entry point."""
-    return BootFacet(name="boot", repo_dir=BOOT_REPO, files=BOOT_FILES)
+    return BootFacet(
+        name="boot",
+        repo_dir=paths.recovery_dir / "system.git",
+        files=boot_files(paths),
+        seed_script=paths.seed_script,
+    )

@@ -1,0 +1,20 @@
+ rpi-preseed                     ← Back
+ 0.1.0-pistomp3 → 0.2.1
+ ---
+ MOD Web UI — web-based pedalboard inte
+ MOD UI is a web-based interface for ma
+ devices. This build runs in a Python 3
+ tornado==4.3) and is configured for pi
+ ---
+ Install
+
+
+
+
+
+
+
+@0 0-39=title_fg/title_bg
+@2 1-3=disabled/bg
+@7 1-3=disabled/bg
+@8 0-8=sel_fg/sel_bg

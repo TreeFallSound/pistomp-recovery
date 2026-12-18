@@ -1,0 +1,18 @@
+ Reset Audio Failed              ← Back
+ Could not reset audio.
+
+ BACK
+
+
+
+
+
+
+
+
+
+
+
+
+@0 0-39=title_fg/title_bg
+@3 0-5=sel_fg/sel_bg

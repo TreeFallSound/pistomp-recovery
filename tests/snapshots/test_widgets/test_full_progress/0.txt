@@ -1,0 +1,17 @@
+
+
+
+
+
+
+
+  ██████████████Complete██████████████
+
+
+
+
+
+
+
+
+@7 2-15=progress_fg/progress_bg 16-23=text/progress_bg 24-37=progress_fg/progress_bg

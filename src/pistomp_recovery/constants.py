@@ -1,22 +1,5 @@
 from __future__ import annotations
 
-INIT_STAMP: str = "/run/lcd.init"
-PISTOMP_USER: str = "pistomp"
-PISTOMP_HOME: str = "/home/pistomp"
-PISTOMP_SRC_DIR: str = "/opt/pistomp/pi-stomp"
-# Marker written by pi-stomp's util/expand-git.sh after fetching full git
-# history. Its presence means the pi-stomp source tree is git-managed by
-# the developer and apt upgrades would overwrite their work — recovery
-# refuses pi-stomp package updates while it exists.
-PISTOMP_EXPANDED_MARKER: str = f"{PISTOMP_SRC_DIR}/.git/EXPANDED"
-DATA_DIR: str = f"{PISTOMP_HOME}/data"
-CONFIG_DIR: str = f"{DATA_DIR}/config"
-PEDALBOARDS_DIR: str = f"{DATA_DIR}/.pedalboards"
-# User LV2 plugins installed by mod-ui's PatchStorage downloader. Must match
-# mod-ui's LV2_PLUGIN_DIR (defaults to ~/.lv2). Factory plugins ship in the
-# system LV2 path and are NOT under here, so anything in this dir is user
-# content that factory-reset may remove.
-PLUGINS_DIR: str = f"{DATA_DIR}/.lv2"
 # Marker file mod-ui writes into every bundle it installs from PatchStorage
 # (see mod-ui utils/patchstorage.cpp). Its presence is how recovery tells a
 # user-installed plugin apart from a factory one.
@@ -25,20 +8,7 @@ PATCHSTORAGE_MARKER: str = "patchstorage.json"
 # a warning; it does NOT auto-evict. Enforcement (refusing/pruning installs)
 # belongs in mod-ui's PatchStorage installer, which owns plugin delivery.
 PLUGINS_CACHE_WARN_BYTES: int = 512 * 1024 * 1024
-RECOVERY_DIR: str = f"{PISTOMP_HOME}/.pistomp-recovery"
-PACKAGES_STAMP_FILE: str = f"{RECOVERY_DIR}/packages.stamp"
-PLUGINS_STAMP_FILE: str = f"{RECOVERY_DIR}/plugins.stamp"
-FACTORY_PACKAGES_FILE: str = "/etc/pistomp/factory-packages.list"
-FACTORY_LV2_BUNDLES_FILE: str = "/etc/pistomp/factory-lv2-bundles.list"
-# Bundles delivered by .deb packages in the system LV2 path that must never be
-# shadowed by the factory tarball. The image builder records these (see
-# stage3/01-pistomp in pi-gen-pistomp: package-owned /usr/lib/lv2 bundles that
-# contain a .so). reset_factory_plugins() skips them on extract so the
-# apt/OTA-maintained copy in /usr/lib/lv2 stays authoritative. Absent on images
-# predating the list, in which case no bundles are excluded.
-FACTORY_LV2_SYSTEM_BUNDLES_FILE: str = "/etc/pistomp/factory-lv2-system-bundles.list"
 LV2_PLUGINS_URL: str = "https://www.treefallsound.com/downloads/lv2plugins.tar.gz"
-BOOT_FIRMWARE_DIR: str = "/boot/firmware"
 
 # Mutually exclusive in config.txt: exactly one is uncommented. Keep in step
 # with pistomp-audio's seed.sh and the config.txt shipped by
@@ -49,17 +19,6 @@ AUDIO_CARD_OVERLAYS: tuple[str, ...] = (
     "hifiberry-dacplusadc",
 )
 
-# Seeds /var/lib/alsa/asound.state for an overlay. Shipped by pistomp-audio
-# (>= 1.1.0-1); see docs/configure-audio-service-plan.md in pi-gen-pistomp.
-SEED_SCRIPT: str = "/usr/lib/pistomp/alsa/seed.sh"
-# pistomp-audio (>= 1.1.0-4~pre3): the one writer of JACK_DEVICE.
-AUDIO_SELECT: str = "/usr/sbin/pistomp-audio-select"
-JACK_DEFAULTS: str = "/etc/default/jack"
-# jack2-pistomp's jack-prep: one file per external card it has opened, with NAME=.
-JACK_CARD_CACHE: str = "/var/lib/pistomp-jack"
-# pistomp-audio's known-good mixer states; one state.<id> section per supported HAT.
-HAT_STATES_DIR: str = "/usr/lib/pistomp/alsa"
-ALSA_STATE_FILE: str = "/var/lib/alsa/asound.state"
 
 LCD_WIDTH: int = 320
 LCD_HEIGHT: int = 240
@@ -69,8 +28,6 @@ DEVICE_BRANCH: str = "device"
 
 FACET_NAMES: tuple[str, ...] = ("config", "pedalboards", "plugins", "packages", "boot")
 
-# apt source list file for the pi-gen-pistomp custom repo.
-PISTOMP_APT_SOURCE: str = "/etc/apt/sources.list.d/pistomp.list"
 
 # apt Release file `Origin:` / `Label:` value for the pi-gen-pistomp custom repo.
 # Used by AptManager.discover_packages() to identify which installed packages

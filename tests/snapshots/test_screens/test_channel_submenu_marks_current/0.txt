@@ -1,0 +1,19 @@
+ Update Channel                  ← Back
+ Stable
+ Testing
+ Unstable                       current
+
+
+
+
+
+
+
+
+
+
+
+
+@0 0-39=title_fg/title_bg
+@1 0-7=sel_fg/sel_bg
+@3 32-38=accent/bg

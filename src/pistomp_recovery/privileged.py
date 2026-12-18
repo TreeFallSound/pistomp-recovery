@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from pistomp_recovery.constants import SEED_SCRIPT
+from pistomp_recovery.device import DEVICE, DevicePaths
 
 
 def _writable(path: Path) -> bool:
@@ -53,10 +53,13 @@ def remove(path: Path) -> None:
         _sudo("rm", "-f", "--", str(path))
 
 
-def seed_alsa_state(overlay: str) -> subprocess.CompletedProcess[str]:
+def seed_alsa_state(
+    overlay: str, script: Path | None = None, paths: DevicePaths = DEVICE
+) -> subprocess.CompletedProcess[str]:
     """Run pistomp-audio's seed.sh, which writes the root-owned asound.state."""
+    target = script if script is not None else paths.seed_script
     return subprocess.run(
-        ["sudo", "-n", SEED_SCRIPT, overlay],
+        ["sudo", "-n", str(target), overlay],
         check=False,
         capture_output=True,
         text=True,

@@ -2,16 +2,15 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 
 import yaml
 
-from pistomp_recovery.constants import CONFIG_DIR
+from pistomp_recovery.device import DEVICE, DevicePaths
 
 logger = logging.getLogger(__name__)
 
 
-def is_v2() -> bool:
+def is_v2(paths: DevicePaths = DEVICE) -> bool:
     """True if the device is pi-Stomp Core (v2, Pi 3/4) rather than Tre (v3, Pi 5).
 
     Reads the hardware version from the same config file pi-stomp uses
@@ -19,7 +18,7 @@ def is_v2() -> bool:
     orientation/reset) and input (nav-switch wiring) backends.
     """
     try:
-        with open(Path(CONFIG_DIR) / "default_config.yml") as f:
+        with open(paths.config_dir / "default_config.yml") as f:
             cfg = yaml.safe_load(f)
         version = float(cfg.get("hardware", {}).get("version", 3.0))
         return version < 3.0
@@ -27,10 +26,10 @@ def is_v2() -> bool:
         return False
 
 
-def tweak_adc_channels() -> list[int]:
+def tweak_adc_channels(paths: DevicePaths = DEVICE) -> list[int]:
     """ADC channels for Core's Tweak knob(s), read from the live default_config.yml."""
     try:
-        with open(Path(CONFIG_DIR) / "default_config.yml") as f:
+        with open(paths.config_dir / "default_config.yml") as f:
             cfg = yaml.safe_load(f)
         controllers = cfg.get("hardware", {}).get("analog_controllers") or []
         channels: list[int] = []

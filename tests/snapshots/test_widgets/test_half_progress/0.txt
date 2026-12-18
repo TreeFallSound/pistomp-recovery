@@ -1,0 +1,17 @@
+
+
+
+
+
+
+
+  ███████████Installing...████████████
+
+
+
+
+
+
+
+
+@7 2-12=progress_fg/progress_bg 13-25=text/progress_bg 26-37=progress_bg/progress_bg

@@ -1,0 +1,19 @@
+ Audio Card                      ← Back
+ Reset to internal audio
+ ---
+ audioinjector-wm8731-audio
+ iqaudio-codec
+ hifiberry-dacplusadc
+
+
+
+
+
+
+
+
+
+
+@0 0-39=title_fg/title_bg
+@1 0-24=sel_fg/sel_bg
+@2 1-3=disabled/bg

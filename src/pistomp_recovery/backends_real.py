@@ -479,6 +479,16 @@ class RealDataBackend(DataBackend):
             return f"{pkg} → {new_ver}" if new_ver else pkg
         return f"{len(packages)} packages"
 
+    def _download(self, packages: list[str], label: str, progress: ProgressCallback) -> bool:
+        if self._manager.download(packages):
+            return True
+        # Updates refreshes only our repo, so Debian's index can be missing (recovery
+        # before 0.1.0-38 deleted it) or name versions the mirrors have dropped.
+        progress("Updating package lists", 0.0, "This can take a minute.", False)
+        self._manager.sync_db()
+        progress("Downloading", 0.0, label, False)
+        return self._manager.download(packages)
+
     def install_packages(
         self,
         packages: list[str],
@@ -490,7 +500,7 @@ class RealDataBackend(DataBackend):
         def _run() -> None:
             label = self._pkg_label(packages)
             progress("Downloading", 0.0, label, False)
-            if not self._manager.download(packages):
+            if not self._download(packages, label, progress):
                 progress("Download failed", 0.0, "Click to continue.", True)
                 result.append(False)
                 return

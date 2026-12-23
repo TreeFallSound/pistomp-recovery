@@ -76,4 +76,4 @@ Under 250 words. Focus on motivation; don't restate the code.
 
 ## Releasing
 
-Only release when asked; read `docs/releasing.md` first. A new `debian/changelog` version is a release: it reaches pedals when `pi-gen-pistomp` moves its pin past it, which a daily PR there does. Never bump it as part of another change.
+Only release when asked; read `docs/releasing.md` first. A new `debian/changelog` version is a release: merging it to `main` publishes it to pedals. Never bump it as part of another change.

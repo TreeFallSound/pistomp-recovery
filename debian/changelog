@@ -1,3 +1,16 @@
+pistomp-recovery (0.1.0-41~pre3) trixie; urgency=medium
+
+  * When an update fails to download, recovery refreshes every package list
+    and tries once more. Packages that need something new from Debian
+    install again on pedals whose lists an older recovery had deleted.
+  * Loading a pedalboard checkpoints only that pedalboard. Before, it also
+    checkpointed unsaved changes to every other one, so Reset to Checkpoint
+    could not undo them.
+  * Opening recovery soon after restarting jack from its menu no longer
+    shows the crash screen.
+
+ -- Cam Gorrie <sastraxi@gmail.com>  Wed, 23 Dec 2026 05:19:01 +0000
+
 pistomp-recovery (0.1.0-41~pre2) trixie; urgency=medium
 
   * The screen is drawn as a 40x15 grid of character cells from bundled

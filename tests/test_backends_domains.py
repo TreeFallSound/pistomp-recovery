@@ -61,9 +61,11 @@ class TestSystemDomainPackages:
         file_names = {
             "default_config.yml", "settings.yml", "config.txt", "cmdline.txt", "jack",
         }
-        for mode in ("factory", "checkpoint"):
-            names = {it.name for it in data.domain_items(mode, "system")}
-            assert not (names & file_names), f"File-facet items leaked into System ({mode})"
+        names = {it.name for it in data.domain_items("factory", "system")}
+        assert not (names & file_names), "File-facet items leaked into System"
+
+    def test_packages_have_no_checkpoint(self, data: RealDataBackend) -> None:
+        assert "system" not in dict(data.domains("checkpoint"))
 
 
 class TestActionRouting:

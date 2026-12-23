@@ -23,9 +23,10 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from pistomp_recovery.device import DevicePaths
 from pistomp_recovery.items import Item
 from pistomp_recovery.packages.manager import _AVAILABLE_LINE, _UPGRADABLE_LINE, AptManager
-from pistomp_recovery.packages.packages import PackageFacet
+from pistomp_recovery.packages.packages import PackageFacet, make_package_facet
 
 
 class _FakeManager:
@@ -182,11 +183,47 @@ def test_remote_updates_labels_new_package_without_old_version() -> None:
     assert items[2].name == "all"
 
 
+def test_a_package_published_after_startup_is_listed(tmp_path: Path, monkeypatch: Any) -> None:
+    paths = DevicePaths(tmp_path)
+    paths.apt_lists_dir.mkdir(parents=True)
+    (paths.apt_lists_dir / "repo_dists_trixie_Release").write_text("Origin: pistomp\n")
+    index = paths.apt_lists_dir / "repo_dists_trixie_main_binary-arm64_Packages"
+    index.write_text("Package: mod-ui\nVersion: 3.1-1\n")
+
+    def offer_every_name(_: AptManager, names: tuple[str, ...]) -> list[tuple[str, str, str]]:
+        return [(name, "not-installed", "1.0-1") for name in names]
+
+    monkeypatch.setattr(AptManager, "check_updates", offer_every_name)
+    facet = make_package_facet(AptManager(paths), None, paths)
+    assert [i.name for i in facet.remote_updates()] == ["mod-ui"]
+
+    index.write_text(
+        "Package: helm-pistomp\nVersion: 1.0.0-1\n\nPackage: mod-ui\nVersion: 3.1-1\n"
+    )
+    assert [i.name for i in facet.remote_updates()] == ["helm-pistomp", "mod-ui", "all"]
+
+
 def test_update_item_helper_drops_not_installed_label() -> None:
     item: Item = PackageFacet._update_item("pistomp-bluetooth", "not-installed", "1.0.0")
     assert item.label == "pistomp-bluetooth"
     item = PackageFacet._update_item("mod-ui", "0.13.0-1", "0.14.0-1")
     assert item.label == "mod-ui 0.13.0-1"
+
+
+def test_factory_items_mark_changed_packages(tmp_path: Path) -> None:
+    paths = DevicePaths(tmp_path)
+    paths.factory_packages_file.parent.mkdir(parents=True)
+    paths.factory_packages_file.write_text(
+        '{"jack2-pistomp": "1-1", "mod-ui": "2-1", "gone-from-repo": "3-1"}'
+    )
+    mgr = _FakeManager(installed={"jack2-pistomp": "1-1", "mod-ui": "2-5", "newer-pkg": "1-1"})
+    facet = PackageFacet(mgr, ("jack2-pistomp", "mod-ui", "newer-pkg"), paths)  # type: ignore[arg-type]
+    items = facet.list_items()
+    assert [(i.label, i.right, i.dirty) for i in items] == [
+        ("jack2-pistomp", "1-1", False),
+        ("mod-ui *", "2-1", True),
+    ]
+    assert all([a.label for a in i.actions] == ["Rollback to factory"] for i in items)
 
 
 def test_unverified_packages_skips_not_installed() -> None:

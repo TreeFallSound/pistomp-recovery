@@ -6,7 +6,8 @@ from typing import Protocol, runtime_checkable
 
 from pistomp_recovery.facet import Facet, all_facets, register_default_facets
 
-FACET_ORDER: tuple[str, ...] = ("pedalboards", "plugins", "packages", "config", "boot")
+# Every facet with a checkpoint; packages have none.
+FACET_ORDER: tuple[str, ...] = ("pedalboards", "plugins", "config", "boot")
 
 
 @runtime_checkable

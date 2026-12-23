@@ -11,7 +11,7 @@ The update and recovery service for [pi-Stomp](https://github.com/TreeFallSound/
 - **Updates**: installs new versions of the pi-Stomp packages, one at a time or all together.
 - **Channel**: follows stable, testing or unstable packages. Moving down a channel reinstalls the older versions.
 - **Audio**: selects the fitted audio card, or goes back from an external interface to the internal one.
-- **Reset to Checkpoint**: puts back pedalboards, plugins, config files or packages as they were when last marked good. Plugins you added since then are removed.
+- **Reset to Checkpoint**: puts back pedalboards, plugins or config files as they were when last marked good. Plugins you added since then are removed.
 - **Factory Reset**: puts them back as they were when the card was flashed.
 
 Turn the encoder to move and click to select. The icon at the top right goes back, or exits to pi-Stomp.
@@ -23,7 +23,7 @@ A checkpoint is made with `pistomp-stamp`. pi-Stomp calls it when a pedalboard l
 ```bash
 pistomp-stamp status                          # what has changed since the last checkpoint
 pistomp-stamp stamp                           # checkpoint everything
-pistomp-stamp stamp --facet config            # only this: pedalboards, plugins, packages, config or boot
+pistomp-stamp stamp --facet config            # only this: pedalboards, plugins, config or boot
 ```
 
 ## Development

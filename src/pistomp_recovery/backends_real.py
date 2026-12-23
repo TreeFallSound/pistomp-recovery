@@ -265,6 +265,8 @@ class RealDataBackend(DataBackend):
         if mode == "updates":
             # Only system (packages) has installable updates.
             return (("system", "System"),)
+        if mode == "checkpoint":
+            return tuple(d for d in all_domains if d[0] != "system")
         return all_domains
 
     def _facets_for(self, domain: str) -> list[Facet]:

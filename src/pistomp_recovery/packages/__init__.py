@@ -5,7 +5,6 @@ from pistomp_recovery.packages.packages import (
     get_available_updates,
     list_package_items,
     rollback_package,
-    stamp_packages,
 )
 
 __all__ = [
@@ -14,5 +13,4 @@ __all__ = [
     "get_available_updates",
     "list_package_items",
     "rollback_package",
-    "stamp_packages",
 ]

@@ -210,6 +210,22 @@ def test_update_item_helper_drops_not_installed_label() -> None:
     assert item.label == "mod-ui 0.13.0-1"
 
 
+def test_factory_items_mark_changed_packages(tmp_path: Path) -> None:
+    paths = DevicePaths(tmp_path)
+    paths.factory_packages_file.parent.mkdir(parents=True)
+    paths.factory_packages_file.write_text(
+        '{"jack2-pistomp": "1-1", "mod-ui": "2-1", "gone-from-repo": "3-1"}'
+    )
+    mgr = _FakeManager(installed={"jack2-pistomp": "1-1", "mod-ui": "2-5", "newer-pkg": "1-1"})
+    facet = PackageFacet(mgr, ("jack2-pistomp", "mod-ui", "newer-pkg"), paths)  # type: ignore[arg-type]
+    items = facet.list_items()
+    assert [(i.label, i.right, i.dirty) for i in items] == [
+        ("jack2-pistomp", "1-1", False),
+        ("mod-ui *", "2-1", True),
+    ]
+    assert all([a.label for a in i.actions] == ["Rollback to factory"] for i in items)
+
+
 def test_unverified_packages_skips_not_installed() -> None:
     """Not-installed packages must not be dpkg --verified (they error)."""
     mgr = _FakeManager(installed={"jack2-pistomp": "1.9.13-1"}, unverified=("jack2-pistomp",))

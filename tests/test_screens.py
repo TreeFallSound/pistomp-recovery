@@ -327,7 +327,15 @@ class TestDomains:
     def test_reset_picker_navigation(self, harness: AppHarness) -> None:
         harness.select("Reset to Checkpoint")
         names = harness.row_labels()
-        assert names == ["Pedalboards", "Plugins", "Config", "System"]
+        assert names == ["Pedalboards", "Plugins", "Config"]
+
+    def test_factory_system_offers_the_factory_version(
+        self, harness: AppHarness, snapshot: Callable[..., None]
+    ) -> None:
+        harness.select("Factory Reset")
+        assert harness.row_labels() == ["Pedalboards", "Plugins", "Config", "System"]
+        harness.select("System")
+        snapshot()
 
     def test_checkpoint_config_shows_dirty_files(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]

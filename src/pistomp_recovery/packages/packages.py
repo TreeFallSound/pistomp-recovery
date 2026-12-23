@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
 from pathlib import Path
 
 from pistomp_recovery.constants import PISTOMP_APT_ORIGIN
@@ -10,7 +9,6 @@ from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.facet import RollbackTarget
 from pistomp_recovery.items import Action, Item
 from pistomp_recovery.packages.manager import PackageManager, detect_package_manager
-from pistomp_recovery.util import human_time
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +26,6 @@ class PackageFacet:
     ) -> None:
         self._manager = manager
         self._fixed_packages = packages
-        self._stamp_file: Path = paths.packages_stamp_file
         self._factory_file: Path = paths.factory_packages_file
 
     @property
@@ -39,20 +36,10 @@ class PackageFacet:
         return self._manager.discover_packages(PISTOMP_APT_ORIGIN)
 
     def init(self) -> None:
-        self._stamp_file.parent.mkdir(parents=True, exist_ok=True)
+        return None
 
     def _collect_versions(self) -> dict[str, str]:
         return self._manager.list_installed(self._packages)
-
-    def _read_stamp_file(self) -> dict[str, str]:
-        path = self._stamp_file
-        if not path.exists():
-            return {}
-        try:
-            return json.loads(path.read_text())  # type: ignore[no-any-return]
-        except (json.JSONDecodeError, OSError):
-            logger.warning("Could not read packages stamp file")
-            return {}
 
     def _read_factory_file(self) -> dict[str, str]:
         path = self._factory_file
@@ -64,14 +51,8 @@ class PackageFacet:
             logger.warning("Could not read factory packages file")
             return {}
 
-    def _write_stamp_file(self) -> None:
-        versions = self._collect_versions()
-        path = self._stamp_file
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(versions, indent=2, sort_keys=True))
-
     def stamp(self) -> str | None:
-        self._write_stamp_file()
+        """Packages have no checkpoint: that one ran doesn't show that all of them work."""
         return None
 
     def unverified_packages(self) -> tuple[str, ...]:
@@ -111,62 +92,31 @@ class PackageFacet:
         return items
 
     def list_items(self) -> list[Item]:
-        self.init()
         installed = self._collect_versions()
-        stamped = self._read_stamp_file()
-        factory = self._read_factory_file()
-
-        stamp_time: datetime | None = None
-        stamp_path = self._stamp_file
-        if stamp_path.exists():
-            try:
-                stamp_time = datetime.fromtimestamp(stamp_path.stat().st_mtime, tz=timezone.utc)
-            except OSError:
-                pass
-
         items: list[Item] = []
-        for pkg in self._packages:
-            inst = installed.get(pkg, "not-installed")
-            stamp = stamped.get(pkg, "not-installed")
-            fact = factory.get(pkg, "not-installed")
-            is_dirty = inst != stamp
-
-            if is_dirty and stamp_time:
-                right = human_time(stamp_time)
-            elif is_dirty:
-                right = "?"
-            else:
-                right = human_time(stamp_time) if stamp_time else "factory"
-
-            label = pkg + (" *" if is_dirty else "")
-            actions: list[Action] = []
-            if is_dirty and stamp != "not-installed":
-                actions.append(
-                    Action(
-                        "Rollback to stamp",
-                        lambda p=pkg: self.rollback(p, "stamp"),
-                        confirm=f"Rollback {pkg}\nto stamp?",
-                    )
+        for pkg, version in self._read_factory_file().items():
+            if pkg not in installed or version == "not-installed":
+                continue
+            changed = installed[pkg] != version
+            items.append(
+                Item(
+                    name=pkg,
+                    label=pkg + (" *" if changed else ""),
+                    dirty=changed,
+                    right=version,
+                    actions=[
+                        Action(
+                            "Rollback to factory",
+                            lambda p=pkg: self.rollback(p, "factory"),
+                            confirm=f"Rollback {pkg}\nto factory?",
+                        )
+                    ],
                 )
-            if fact != "not-installed":
-                actions.append(
-                    Action(
-                        "Rollback to factory",
-                        lambda p=pkg: self.rollback(p, "factory"),
-                        confirm=f"Rollback {pkg}\nto factory?",
-                    )
-                )
-            items.append(Item(name=pkg, label=label, dirty=is_dirty, right=right, actions=actions))
+            )
         return items
 
     def rollback(self, name: str, target: RollbackTarget) -> None:
-        stamped = self._read_stamp_file()
-        factory = self._read_factory_file()
-        version: str | None = None
-        if target == "stamp":
-            version = stamped.get(name)
-        elif target == "factory":
-            version = factory.get(name)
+        version = self._read_factory_file().get(name) if target == "factory" else None
         if not version or version == "not-installed":
             logger.warning("No version found for %s in target %s", name, target)
             return
@@ -187,10 +137,6 @@ def make_package_facet(
 
 
 # Public re-exports used by backends and entry points.
-def stamp_packages() -> None:
-    make_package_facet().stamp()
-
-
 def list_package_items() -> list[Item]:
     return make_package_facet().list_items()
 

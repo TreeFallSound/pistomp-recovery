@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 # says nothing reliable about installedness -- a "rc" package advertises
 # ",now" too. check_updates() asks dpkg instead.
 _UPGRADABLE_LINE = re.compile(r"^([^/\s]+)/\S+\s+(\S+)\s+\S+\s+\[upgradable from:\s+([^\]]+)\]")
+# `apt-get install -s`: "Inst foo [1.0-1] (2.0-1 ...)", "Inst new (1.0-1 ...)", "Remv old [1.0-1]".
+_PLANNED_LINE = re.compile(r"^(?:Inst|Remv) (\S+)")
 _AVAILABLE_LINE = re.compile(r"^([^/\s]+)/(\S+)\s+(\S+)\s+(\S+)(?:\s+\[[^\]]*\])?$")
 
 
@@ -154,6 +156,15 @@ def offered_versions(origin: str, lists_dir: str = "/var/lib/apt/lists") -> dict
     return offered
 
 
+def changed_versions(before: dict[str, str], now: dict[str, str]) -> list[tuple[str, str]]:
+    """The previously installed packages in ``before`` that ``now`` has at another version."""
+    return [
+        (name, version)
+        for name, version in before.items()
+        if version not in ("not-installed", now[name])
+    ]
+
+
 class PackageManager(Protocol):
     """Minimal operations needed to query, install, and roll back packages."""
 
@@ -194,8 +205,19 @@ class PackageManager(Protocol):
         """Install packages from the remote repo. Returns True on success."""
         ...
 
-    def install_from_cache(self, names: list[str]) -> bool:
-        """Install from the local package cache (used to roll back a failed install)."""
+    def versions_before(self, names: list[str]) -> dict[str, str]:
+        """Installed version of every package that installing ``names`` would touch.
+
+        Taken before an install, for :meth:`restore`. New packages are
+        "not-installed".
+        """
+        ...
+
+    def restore(self, before: dict[str, str]) -> tuple[str, ...]:
+        """Undo a failed install, using only files already on the device.
+
+        Returns the packages that are not back at their version in ``before``.
+        """
         ...
 
     def install_version(self, name: str, version: str) -> bool:
@@ -340,25 +362,15 @@ class PacmanManager:
             return False
         return True
 
-    def install_from_cache(self, names: list[str]) -> bool:
-        cache = Path("/var/cache/pacman/pkg")
-        cached_files: list[str] = []
-        for pkg in names:
-            matches = sorted(cache.glob(f"{pkg}-*.pkg.tar*"))
-            if matches:
-                cached_files.append(str(matches[-1]))
-        if not cached_files:
-            logger.warning("No cached packages found for: %s", names)
-            return False
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-            ["sudo", "pacman", "-U", "--noconfirm", *cached_files],
-            capture_output=True,
-            text=True,
+    def versions_before(self, names: list[str]) -> dict[str, str]:
+        return self.list_installed(tuple(names))
+
+    def restore(self, before: dict[str, str]) -> tuple[str, ...]:
+        return tuple(
+            name
+            for name, version in changed_versions(before, self.list_installed(tuple(before)))
+            if not self.install_version(name, version)
         )
-        if result.returncode != 0:
-            logger.error("pacman cache install failed: %s", result.stderr)
-            return False
-        return True
 
     def package_detail(self, name: str) -> list[str]:
         result: subprocess.CompletedProcess[str] = subprocess.run(
@@ -581,42 +593,86 @@ class AptManager:
             return False
         return True
 
-    def install_from_cache(self, names: list[str]) -> bool:
-        cache = self._paths.apt_cache_dir
-        deb_files: list[str] = []
-        for pkg in names:
-            matches = sorted(cache.glob(f"{pkg}_*.deb"))
-            if matches:
-                deb_files.append(str(matches[-1]))
-        if not deb_files:
-            logger.warning("No cached .deb files found for: %s", names)
-            return False
+    def versions_before(self, names: list[str]) -> dict[str, str]:
+        # Simulated, because installing one package can upgrade or remove others.
         result: subprocess.CompletedProcess[str] = subprocess.run(
-            ["sudo", "dpkg", "-i", *deb_files],
+            ["apt-get", "install", "-s", *names],
             capture_output=True,
             text=True,
+            check=False,
+            env={**os.environ, "LANG": "C", "LC_ALL": "C"},
+        )
+        planned = {m[1] for m in map(_PLANNED_LINE.match, result.stdout.splitlines()) if m}
+        return self.list_installed(tuple(sorted({*names, *planned})))
+
+    def restore(self, before: dict[str, str]) -> tuple[str, ...]:
+        names = tuple(before)
+        debs: list[str] = []
+        for name, version in changed_versions(before, self.list_installed(names)):
+            saved = self._saved_debs(name, version)
+            if saved:
+                debs.append(str(saved[0]))
+            else:
+                logger.error("no saved .deb of %s %s to restore", name, version)
+        # dpkg, because apt also retries every half-installed package and gives up
+        # when dependencies are unmet, which is the state a failed install leaves.
+        dpkg = ["sudo", "env", "DEBIAN_FRONTEND=noninteractive", "dpkg"]
+        if debs:
+            self._run_logged([*dpkg, "--force-confdef", "--force-confold", "-i", *debs])
+
+        # A new package that never configured would fail every later apt run.
+        broken = [n for n in self._half_installed(names) if before[n] == "not-installed"]
+        if broken:
+            self._run_logged([*dpkg, "--remove", *broken])
+
+        failed = {name for name, _ in changed_versions(before, self.list_installed(names))}
+        failed.update(self._half_installed(names))
+        return tuple(sorted(failed))
+
+    def _half_installed(self, names: tuple[str, ...]) -> list[str]:
+        """The packages in ``names`` that dpkg unpacked but could not configure."""
+        result: subprocess.CompletedProcess[str] = subprocess.run(
+            ["dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\t${Version}\n"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        rows = [line.split("\t") for line in result.stdout.splitlines()]
+        # Second letter of the status: n = not installed, c = only conffiles left, i = installed.
+        return [row[0] for row in rows if row[0] in names and row[1][1] not in "nci"]
+
+    def _saved_debs(self, name: str, version: str) -> list[Path]:
+        """Copies of exactly this version already on the device.
+
+        The image stashes the factory .debs, and apt-get keeps what it downloads.
+        """
+        # Debian encodes ":" as "%3a" in .deb filenames.
+        pattern = f"{name}_{version.replace(':', '%3a')}_*.deb"
+        return [
+            deb
+            for directory in (self._paths.factory_debs_dir, self._paths.apt_cache_dir)
+            for deb in sorted(directory.glob(pattern))
+        ]
+
+    @staticmethod
+    def _run_logged(cmd: list[str]) -> None:
+        result: subprocess.CompletedProcess[str] = subprocess.run(
+            cmd, capture_output=True, text=True, check=False
         )
         if result.returncode != 0:
-            logger.error("dpkg cache install failed: %s", result.stderr)
-            return False
-        return True
+            logger.error("%s failed: %s", " ".join(cmd), result.stderr.strip())
 
     def install_version(self, name: str, version: str) -> bool:
-        # Debian encodes ":" as "%3a" in .deb filenames.
-        safe_ver = version.replace(":", "%3a")
-        # Check factory stash before the apt cache: reprepro only keeps the
-        # latest version, so the factory .deb may no longer be in the repo.
-        for search_dir in [self._paths.factory_debs_dir, self._paths.apt_cache_dir]:
-            matches = sorted(search_dir.glob(f"{name}_{safe_ver}_*.deb"))
-            if matches:
-                res: subprocess.CompletedProcess[str] = subprocess.run(
-                    ["sudo", "dpkg", "-i", str(matches[0])],
-                    capture_output=True,
-                    text=True,
-                )
-                if res.returncode == 0:
-                    return True
-                logger.warning("dpkg install from %s failed: %s", search_dir, res.stderr)
+        # Saved copies first: the repo keeps only the latest version.
+        for deb in self._saved_debs(name, version):
+            res: subprocess.CompletedProcess[str] = subprocess.run(
+                ["sudo", "dpkg", "-i", str(deb)],
+                capture_output=True,
+                text=True,
+            )
+            if res.returncode == 0:
+                return True
+            logger.warning("dpkg install of %s failed: %s", deb, res.stderr)
 
         result: subprocess.CompletedProcess[str] = subprocess.run(
             [

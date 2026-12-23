@@ -505,11 +505,18 @@ class RealDataBackend(DataBackend):
                 result.append(False)
                 return
 
+            before = self._manager.versions_before(packages)
             progress("Installing", 0.5, label, False)
             if not self._manager.install(packages):
-                progress("Rolling back", 0.5, "Install failed — restoring...", False)
-                self._manager.install_from_cache(packages)
-                progress("Install failed", 0.0, "Click to continue.", True)
+                progress("Install failed", 0.5, "Restoring old versions...", False)
+                failed = self._manager.restore(before)
+                if len(failed) > 1:
+                    status = f"Could not restore {len(failed)} packages."
+                elif failed:
+                    status = f"Could not restore {failed[0]}."[:_STATUS_COLS]
+                else:
+                    status = "Old versions restored."
+                progress("Install failed", 0.0, status, True)
                 result.append(False)
                 return
 

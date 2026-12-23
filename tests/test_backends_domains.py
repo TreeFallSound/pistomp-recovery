@@ -122,6 +122,9 @@ class _FlakyManager:
         self._ready = self._refresh_helps
         return True
 
+    def versions_before(self, names: list[str]) -> dict[str, str]:
+        return {}
+
     def install(self, names: list[str]) -> bool:
         self.calls.append("install")
         return True

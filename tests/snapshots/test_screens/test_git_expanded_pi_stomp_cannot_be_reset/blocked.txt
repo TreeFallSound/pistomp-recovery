@@ -1,0 +1,27 @@
+ Reset Packages                  ← Back
+ pi-stomp
+
+      ╔═════════════════════════╗
+      ║ Cannot reset pi-stomp:  ║
+      ║       using git.        ║
+      ║           Run           ║
+      ║ util/contract-git.sh to ║
+      ║    re-enable resets.    ║
+      ║                         ║
+      ║            OK           ║
+      ╚═════════════════════════╝
+
+
+
+
+@0 0-39=title_fg/title_bg
+@1 0-9=sel_fg/sel_bg
+@4 33=shadow/shadow
+@5 33=shadow/shadow
+@6 33=shadow/shadow
+@7 33=shadow/shadow
+@8 33=shadow/shadow
+@9 33=shadow/shadow
+@10 18-21=sel_fg/sel_bg 33=shadow/shadow
+@11 33=shadow/shadow
+@12 7-33=shadow/shadow

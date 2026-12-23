@@ -13,7 +13,7 @@ import time
 from typing import Callable
 
 from pistomp_recovery import git_util
-from pistomp_recovery.backends import AppBackends
+from pistomp_recovery.backends import AppBackends, ProgressCallback
 from pistomp_recovery.constants import (
     AUDIO_CARD_OVERLAYS,
     DOMAIN_PLUGINS,
@@ -219,10 +219,7 @@ class RecoveryAppCore:
         self.push_screen(screen)
         return screen
 
-    def _build_main_menu_rows(
-        self,
-        unverified: tuple[str, ...] = (),
-    ) -> list[Row]:
+    def _build_main_menu_rows(self) -> list[Row]:
         services = self._backends.services
         card = self._backends.data.external_audio_device() or self._backends.data.audio_card()
         rows: list[Row] = [
@@ -250,12 +247,10 @@ class RecoveryAppCore:
             rows.append(
                 Row((Target(f"Channel: {CHANNEL_LABELS[channel]}", self._show_channel_menu),))
             )
-        if unverified:
-            n = len(unverified)
-            label = f"{n} package{'s' if n != 1 else ''} unverified"
-            rows.append(Row((Target(label, lambda u=unverified: self._show_unverified_menu(u)),)))
+        rows.append(Row((Target(f"Audio: {card or 'unknown'}", self._show_audio_card_menu),)))
+        if self._unverified:
+            rows.append(Row((Target("Reset Packages", self._show_reset_packages_menu),)))
         rows += [
-            Row((Target(f"Audio: {card or 'unknown'}", self._show_audio_card_menu),)),
             Row(
                 (
                     Target(
@@ -286,14 +281,72 @@ class RecoveryAppCore:
             unverified = self._backends.data.unverified_packages()
             if unverified:
                 self._unverified = unverified
-                menu.set_rows(self._build_main_menu_rows(unverified))
+                menu.set_rows(self._build_main_menu_rows())
                 self._mark_dirty(None)
 
         threading.Thread(target=_check, daemon=True).start()
 
-    def _show_unverified_menu(self, unverified: tuple[str, ...]) -> None:
-        rows: list[Row] = [Row(prefix=name) for name in unverified]
-        self._push_menu("Unverified Packages", rows, back=True)
+    def _show_reset_packages_menu(self) -> None:
+        self._push_menu(
+            "Reset Packages",
+            self._reset_package_rows(),
+            back=True,
+            reload_callback=self._refresh_reset_packages_menu,
+        )
+
+    def _reset_package_rows(self) -> list[Row]:
+        expanded = self._pi_stomp_expanded()
+        return [
+            Row(
+                (
+                    Target(
+                        name,
+                        lambda: None,
+                        info=(
+                            "Cannot reset pi-stomp: using git.\n"
+                            "Run util/contract-git.sh to re-enable resets."
+                        ),
+                    )
+                    if expanded and name == "pi-stomp"
+                    else Target(
+                        name,
+                        lambda n=name: self._reinstall_package(n),
+                        confirm=f"Reinstall {name}?\nChanges to its files will be lost.",
+                    ),
+                )
+            )
+            for name in self._unverified
+        ]
+
+    def _refresh_reset_packages_menu(self) -> None:
+        if self._main_menu is not None:
+            self._main_menu.set_rows(self._build_main_menu_rows())
+        if not self._unverified:
+            self.pop_screen()
+            return
+        screen: Screen | None = self.current_screen()
+        if isinstance(screen, MenuScreen):
+            screen.set_rows(self._reset_package_rows())
+
+    def _reinstall_package(self, name: str) -> None:
+        screen: Screen | None = self.current_screen()
+        if isinstance(screen, MenuScreen):
+            self._backends.data.reinstall_package(name, self._recheck_progress(screen))
+
+    def _recheck_progress(self, menu: MenuScreen) -> ProgressCallback:
+        """Progress on ``menu`` that, before reporting success, looks again for
+        modified packages. Backends call it from their worker thread.
+        """
+
+        def progress(title: str, frac: float, status: str, done: bool) -> None:
+            if done and frac >= 1.0:
+                menu.set_progress(title, frac, "Checking installed files", done=False)
+                self._mark_dirty(None)
+                self._unverified = self._backends.data.unverified_packages()
+            menu.set_progress(title, frac, status, done=done)
+            self._mark_dirty(None)
+
+        return progress
 
     def _show_audio_card_menu(self) -> None:
         rows: list[Row] = []
@@ -390,12 +443,7 @@ class RecoveryAppCore:
         screen: Screen | None = self.current_screen()
         if not isinstance(screen, MenuScreen):
             return
-        menu = screen
-
-        def progress(title: str, frac: float, status: str, done: bool) -> None:
-            menu.set_progress(title, frac, status, done=done)
-            self._mark_dirty(None)
-
+        progress = self._recheck_progress(screen)
         progress(f"Switching to {CHANNEL_LABELS[target]}", 0.0, "", False)
         self._backends.data.change_apt_channel(target, progress)
 
@@ -404,7 +452,7 @@ class RecoveryAppCore:
         if isinstance(screen, MenuScreen):
             screen.set_rows(self._channel_rows())
         if self._main_menu is not None:
-            self._main_menu.set_rows(self._build_main_menu_rows(self._unverified))
+            self._main_menu.set_rows(self._build_main_menu_rows())
 
     def _show_domain_picker(self, mode: str) -> None:
         rows: list[Row] = []

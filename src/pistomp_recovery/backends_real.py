@@ -84,6 +84,18 @@ def _seed_alsa_state(name: str, paths: DevicePaths = DEVICE) -> bool:
     return True
 
 
+def _apt_status(
+    progress: ProgressCallback, title: str, frac: float
+) -> Callable[[str], None]:
+    """A line callback that logs apt's output and shows it under ``title``."""
+
+    def on_line(line: str) -> None:
+        logger.info("apt: %s", line)
+        progress(title, frac, line[:_STATUS_COLS], False)
+
+    return on_line
+
+
 def _restart_services(packages: list[str], progress: ProgressCallback) -> bool:
     """Restart the running services ``packages`` affect.
 
@@ -396,13 +408,6 @@ class RealDataBackend(DataBackend):
             target
         ) > channel.CHANNELS.index(current)
 
-        def status(title: str, frac: float) -> Callable[[str], None]:
-            def on_line(line: str) -> None:
-                logger.info("apt: %s", line)
-                progress(title, frac, line[:_STATUS_COLS], False)
-
-            return on_line
-
         def _run() -> None:
             if not self.has_internet():
                 progress("No internet", 0.0, "Channel unchanged.", True)
@@ -427,7 +432,8 @@ class RealDataBackend(DataBackend):
                 return
             self._update_items = None
 
-            if not manager.sync_all_streaming(status("Updating package lists", 0.1)):
+            on_sync = _apt_status(progress, "Updating package lists", 0.1)
+            if not manager.sync_all_streaming(on_sync):
                 progress("Update failed", 0.1, f"Pick {label} again to retry.", True)
                 return
 
@@ -453,7 +459,8 @@ class RealDataBackend(DataBackend):
                 n = len(plan.reinstall)
                 logger.info("Reverting for %s: %s", target, plan.reinstall)
                 title = f"Reverting {n} package{'s' if n != 1 else ''}"
-                if not manager.install_exact(plan.reinstall, status(title, 0.5)):
+                on_line = _apt_status(progress, title, 0.5)
+                if not manager.install_exact(plan.reinstall, on_line):
                     progress("Revert failed", 0.5, f"Pick {label} again to retry.", True)
                     return
                 if _restart_services(list(plan.reinstall), progress):
@@ -463,6 +470,41 @@ class RealDataBackend(DataBackend):
                 progress(f"On {label}", 1.0, "pi-stomp kept: using git.", True)
             else:
                 progress(f"On {label}", 1.0, "Click to continue.", True)
+
+        threading.Thread(target=_run, daemon=True).start()
+        return True
+
+    def reinstall_package(self, name: str, progress: ProgressCallback) -> bool:
+        manager = self._manager
+        if not isinstance(manager, AptManager):
+            return False
+
+        def _run() -> None:
+            title = f"Resetting {name}"
+            progress(title, 0.0, "", False)
+            if not self.has_internet():
+                progress("No internet", 0.0, f"{name} unchanged.", True)
+                return
+            # The repo keeps only the newest version, so a stale index may name
+            # one that is gone.
+            if not manager.sync_all_streaming(_apt_status(progress, title, 0.1)):
+                progress("Reset failed", 0.1, "Could not update package lists.", True)
+                return
+            plan = channel.plan_revert(
+                manager.list_installed((name,)),
+                offered_versions(PISTOMP_APT_ORIGIN, str(self._paths.apt_lists_dir)),
+                {name},
+            )
+            if not plan.reinstall:
+                progress("Reset failed", 0.1, "Not offered on this channel.", True)
+                return
+            if not manager.install_exact(plan.reinstall, _apt_status(progress, title, 0.5)):
+                progress("Reset failed", 0.5, "Click to continue.", True)
+                return
+            self._update_items = None
+            if _restart_services([name], progress):
+                return
+            progress(f"{name} reset", 1.0, "Click to continue.", True)
 
         threading.Thread(target=_run, daemon=True).start()
         return True

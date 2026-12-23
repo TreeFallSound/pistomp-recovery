@@ -121,7 +121,7 @@ class TestMainMenu:
         harness.inject()
         assert "Audio: Steinberg UR22C" in harness.nav_labels()
 
-    def test_main_menu_flags_unverified_packages(
+    def test_main_menu_offers_to_reset_modified_packages(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
         device.modify_file("pi-stomp", "/opt/pistomp/pi-stomp/modalapistomp.py")
@@ -130,12 +130,90 @@ class TestMainMenu:
         deadline = time.monotonic() + 6.0
         while time.monotonic() < deadline:
             harness._flush()
-            if any("unverified" in label for label in harness.nav_labels()):
+            if "Reset Packages" in harness.nav_labels():
                 break
             time.sleep(0.02)
-        assert "1 package unverified" in harness.nav_labels()
+        labels = harness.nav_labels()
+        at = labels.index("Reset Packages")
+        assert labels[at - 1].startswith("Audio:")
+        assert labels[at + 1] == "Reset to Checkpoint"
         harness.redraw()
         snapshot()
+
+
+class TestResetPackagesMenu:
+    def _open(self, harness: AppHarness, device: DeviceFixture, *packages: str) -> None:
+        for name in packages:
+            device.modify_file(name, f"/opt/pistomp/{name}/changed.py")
+        device.set_installed({"pi-stomp": "3.4.1-0"})
+        harness.app._screen_stack.clear()
+        harness.app._show_main_menu()
+        deadline = time.monotonic() + 6.0
+        while "Reset Packages" not in harness.nav_labels() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        harness.select("Reset Packages")
+
+    @staticmethod
+    def _apt_get(device: DeviceFixture, on_install: str) -> None:
+        script = device.path("/opt/pistomp/fixture-bin/apt-get")
+        script.write_text(
+            f'#!/bin/sh\ncd "$(dirname "$0")/../fixture-state"\n'
+            f'case "$*" in *install*pi-stomp=3.4.1-0*) {on_install} ;; esac\n'
+        )
+
+    @staticmethod
+    def _confirm_and_wait(harness: AppHarness) -> None:
+        harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
+        deadline = time.monotonic() + 6.0
+        while time.monotonic() < deadline:
+            menu = harness._menu()
+            if menu is not None and menu._state == "PROGRESS" and menu._progress_done:
+                break
+            time.sleep(0.02)
+        harness.redraw()
+
+    def test_reset_the_only_package_returns_to_main_menu(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        self._open(harness, device, "pi-stomp")
+        self._apt_get(device, "rm pi-stomp.verify")
+        harness.select("pi-stomp")
+        snapshot("confirm")
+        self._confirm_and_wait(harness)
+        snapshot("done")
+        harness.inject(InputEvent.CLICK)
+        assert "Reset to Checkpoint" in harness.nav_labels()
+        assert "Reset Packages" not in harness.nav_labels()
+
+    def test_reset_one_of_two_keeps_the_other_listed(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        self._open(harness, device, "pi-stomp", "mod-ui")
+        snapshot("list")
+        self._apt_get(device, "rm pi-stomp.verify")
+        harness.select("pi-stomp")
+        self._confirm_and_wait(harness)
+        harness.inject(InputEvent.CLICK)
+        assert harness.nav_labels() == [ICON_BACK, "mod-ui"]
+
+    def test_failed_reset_keeps_the_package_listed(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        self._open(harness, device, "pi-stomp")
+        self._apt_get(device, "exit 100")
+        harness.select("pi-stomp")
+        self._confirm_and_wait(harness)
+        snapshot("failed")
+        harness.inject(InputEvent.CLICK)
+        assert harness.nav_labels() == [ICON_BACK, "pi-stomp"]
+
+    def test_git_expanded_pi_stomp_cannot_be_reset(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        device.write("/opt/pistomp/pi-stomp/.git/EXPANDED", "")
+        self._open(harness, device, "pi-stomp")
+        harness.select("pi-stomp")
+        snapshot("blocked")
 
 
 class TestAudioCardMenu:

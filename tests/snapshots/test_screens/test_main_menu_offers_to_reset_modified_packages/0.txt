@@ -4,8 +4,8 @@
  ---
  Updates
  Channel: Unstable
- 1 package unverified
  Audio: iqaudio-codec
+ Reset Packages
  Reset to Checkpoint
  Factory Reset
  ---

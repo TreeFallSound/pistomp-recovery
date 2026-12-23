@@ -1,0 +1,25 @@
+ Reset Packages                  ← Back
+ pi-stomp
+
+
+      ╔═════════════════════════╗
+      ║   Reinstall pi-stomp?   ║
+      ║  Changes to its files   ║
+      ║      will be lost.      ║
+      ║                         ║
+      ║    No            Yes    ║
+      ╚═════════════════════════╝
+
+
+
+
+
+@0 0-39=title_fg/title_bg
+@1 0-9=sel_fg/sel_bg
+@5 33=shadow/shadow
+@6 33=shadow/shadow
+@7 33=shadow/shadow
+@8 33=shadow/shadow
+@9 10-13=sel_fg/sel_bg 33=shadow/shadow
+@10 33=shadow/shadow
+@11 7-33=shadow/shadow

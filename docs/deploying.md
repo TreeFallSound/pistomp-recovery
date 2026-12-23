@@ -9,7 +9,7 @@ PISTOMP_HOST=192.168.1.50 ./deploy.sh    # another device; PISTOMP_USER also wor
 
 `deploy.sh` rsyncs `src/pistomp_recovery/`, uncommitted changes included, over the installed copy in `/opt/pistomp/venvs/pistomp-recovery`, and restarts the service. That stops pi-Stomp and puts recovery on the LCD. It doesn't check that recovery stayed up, so read the logs.
 
-It runs with `--delete`: files edited on the device are lost. The next upgrade of `pistomp-recovery` overwrites a deployed tree.
+It runs with `--delete`: files edited on the device are lost. The next upgrade of `pistomp-recovery` overwrites a deployed tree. To go back to the packaged files, pick **Reset Packages** in recovery.
 
 ## What it does not ship
 

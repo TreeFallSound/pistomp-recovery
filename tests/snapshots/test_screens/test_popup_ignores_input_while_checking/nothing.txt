@@ -1,0 +1,25 @@
+ Recovery and Updates            ♫ Exit
+ Restart Jack
+ Restart MOD
+ ---
+ Updat╔═════════════════════════╗
+ Chann║    Nothing to reset.    ║
+ Audio║  No package files have  ║
+ Reset║        changed.         ║
+ Reset║                         ║
+ Facto║            OK           ║
+ ---  ╚═════════════════════════╝
+ Reboot
+ Power Off
+
+
+
+@0 0-39=title_fg/title_bg
+@3 1-3=disabled/bg
+@5 33=shadow/shadow
+@6 33=shadow/shadow
+@7 0-5=sel_fg/sel_bg 33=shadow/shadow
+@8 33=shadow/shadow
+@9 18-21=sel_fg/sel_bg 33=shadow/shadow
+@10 1-3=disabled/bg 33=shadow/shadow
+@11 7-33=shadow/shadow

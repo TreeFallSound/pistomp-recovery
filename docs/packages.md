@@ -37,4 +37,16 @@ The extra files copy the address and options from `pistomp.list`, so a pedal poi
 
 apt never downgrades by itself. Switching therefore runs a full `apt-get update`, then `plan_revert()` picks each installed package that is newer than everything the channel offers, and `install_exact()` installs the channel's versions in one transaction. `--no-remove` makes apt fail rather than remove something to get there. A package the channel doesn't have at all is left installed.
 
+Files copied over a package keep its version, so `plan_revert()` also takes the packages that fail verification and reinstalls them. Moving to a less stable channel skips that check and leaves edits alone.
+
+## Modified packages
+
+`verify_packages()` runs `dpkg --verify` on each package. **It exits 0 even when files differ**, so we read its output. `_EXPECTED_DRIFT` lists the paths that differ on every healthy pedal; extend it when a `postinst` or the image build starts changing packaged files. Conffiles are skipped, because a reinstall keeps the user's version.
+
+The check hashes every packaged file, which is too slow for startup on a Pi 3. It runs when the player opens **Reset Packages**, and on a channel switch. `reinstall_package()` puts back the installed version, or the channel's own if that one is gone. A git-expanded `pi-stomp` is never reinstalled for being modified, but a channel switch still downgrades it.
+
+Files that no package owns stay on disk after a reinstall.
+
+## Versions
+
 `packages/debversion.py` compares versions as dpkg does, in Python, so that the tests run off a pedal.

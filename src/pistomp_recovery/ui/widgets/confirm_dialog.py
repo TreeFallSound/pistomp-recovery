@@ -16,18 +16,19 @@ class ConfirmDialog:
 
     Text is word-wrapped in columns; the box grows to fit the longest line up
     to ``_MAX_COLS``. The focused button is reverse video. With
-    ``on_cancel=None`` it shows a single OK button. Intercepts all input until
+    ``on_cancel=None`` it shows a single OK button; with ``on_confirm=None`` too,
+    no button, and only its owner can close it. Intercepts all input until
     dismissed.
     """
 
     def __init__(
         self,
         title: str,
-        on_confirm: Callable[[], None],
+        on_confirm: Callable[[], None] | None,
         on_cancel: Callable[[], None] | None,
     ) -> None:
         self._title: str = title
-        self._on_confirm: Callable[[], None] = on_confirm
+        self._on_confirm: Callable[[], None] | None = on_confirm
         self._on_cancel: Callable[[], None] | None = on_cancel
         self._confirmed: bool = False
         self._lines: list[str] = []
@@ -52,10 +53,12 @@ class ConfirmDialog:
         self._width = max(_MIN_COLS, min(_MAX_COLS, max(_AIM_COLS, longest + 4)))
 
     def _rect(self) -> Box:
-        h: int = len(self._lines) + 4
+        h: int = len(self._lines) + (2 if self._on_confirm is None else 4)
         return Box((COLS - self._width) // 2, (ROWS - h) // 2, self._width, h)
 
     def handle_event(self, event: InputEvent) -> bool:
+        if self._on_confirm is None:
+            return False
         if self._on_cancel is None:
             if event == InputEvent.CLICK:
                 self._on_confirm()
@@ -82,6 +85,8 @@ class ConfirmDialog:
         for i, line in enumerate(self._lines):
             canvas.text(Box(body.x, body.y + i, body.w, 1), line, "text", h="center")
 
+        if self._on_confirm is None:
+            return
         btn_y = r.bottom - 2
         if self._on_cancel is None:
             self._draw_button(canvas, r, "OK", COLS // 2, btn_y, True)

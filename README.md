@@ -9,8 +9,9 @@ The update and recovery service for [pi-Stomp](https://github.com/TreeFallSound/
 - **Crash screen**: shows which service failed first and its log, and lets you resume or open the recovery menu.
 - **Restart Jack / Restart MOD**: restarts the audio stack without a reboot.
 - **Updates**: installs new versions of the pi-Stomp packages, one at a time or all together.
-- **Channel**: follows stable, testing or unstable packages. Moving down a channel reinstalls the older versions.
+- **Channel**: follows stable, testing or unstable packages. Moving down a channel, or choosing the current one again, reinstalls the older versions and any package whose files were changed.
 - **Audio**: selects the fitted audio card, or goes back from an external interface to the internal one.
+- **Reset Packages**: looks for packages whose files were changed, for example by a `deploy.sh`, and reinstalls the one you pick.
 - **Reset to Checkpoint**: puts back pedalboards, plugins, config files or packages as they were when last marked good. Plugins you added since then are removed.
 - **Factory Reset**: puts them back as they were when the card was flashed.
 

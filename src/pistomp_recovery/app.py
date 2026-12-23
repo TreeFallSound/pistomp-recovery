@@ -72,7 +72,7 @@ class RecoveryAppCore:
         self._pending_lcd_clip: Box | None = None
         self._screen_stack: list[Screen] = []
         self._main_menu: MenuScreen | None = None
-        self._unverified: tuple[str, ...] = ()
+        self._modified_packages: tuple[str, ...] = ()
 
     def _mark_dirty(self, rect: Box | None = None) -> None:
         """Record a dirty region; drawing and pushing happen on the main loop."""
@@ -219,10 +219,7 @@ class RecoveryAppCore:
         self.push_screen(screen)
         return screen
 
-    def _build_main_menu_rows(
-        self,
-        unverified: tuple[str, ...] = (),
-    ) -> list[Row]:
+    def _build_main_menu_rows(self) -> list[Row]:
         services = self._backends.services
         card = self._backends.data.external_audio_device() or self._backends.data.audio_card()
         rows: list[Row] = [
@@ -250,12 +247,10 @@ class RecoveryAppCore:
             rows.append(
                 Row((Target(f"Channel: {CHANNEL_LABELS[channel]}", self._show_channel_menu),))
             )
-        if unverified:
-            n = len(unverified)
-            label = f"{n} package{'s' if n != 1 else ''} unverified"
-            rows.append(Row((Target(label, lambda u=unverified: self._show_unverified_menu(u)),)))
+        rows.append(Row((Target(f"Audio: {card or 'unknown'}", self._show_audio_card_menu),)))
+        if channel is not None:
+            rows.append(Row((Target("Reset Packages", self._check_modified_packages),)))
         rows += [
-            Row((Target(f"Audio: {card or 'unknown'}", self._show_audio_card_menu),)),
             Row(
                 (
                     Target(
@@ -279,21 +274,83 @@ class RecoveryAppCore:
         return rows
 
     def _show_main_menu(self) -> None:
-        menu = self._push_menu("Recovery and Updates", self._build_main_menu_rows(), back=False)
-        self._main_menu = menu
+        self._main_menu = self._push_menu(
+            "Recovery and Updates", self._build_main_menu_rows(), back=False
+        )
 
-        def _check() -> None:
-            unverified = self._backends.data.unverified_packages()
-            if unverified:
-                self._unverified = unverified
-                menu.set_rows(self._build_main_menu_rows(unverified))
+    def _check_modified_packages(self) -> None:
+        """Verify every package behind a popup, then list the modified ones."""
+        screen: Screen | None = self.current_screen()
+        if not isinstance(screen, MenuScreen):
+            return
+        menu = screen
+        menu.open_busy("Checking installed files...")
+
+        def _run() -> None:
+            self._modified_packages = self._backends.data.unverified_packages()
+            if self._modified_packages:
+                menu.close_dialog()
+                self._show_reset_packages_menu()
+            else:
+                menu.open_notice("Nothing to reset.\nNo package files have changed.")
+            self._mark_dirty(None)
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _show_reset_packages_menu(self) -> None:
+        self._push_menu(
+            "Reset Packages",
+            self._reset_package_rows(),
+            back=True,
+            reload_callback=self._refresh_reset_packages_menu,
+        )
+
+    def _reset_package_rows(self) -> list[Row]:
+        expanded = self._pi_stomp_expanded()
+        return [
+            Row(
+                (
+                    Target(
+                        name,
+                        lambda: None,
+                        info=(
+                            "Cannot reset pi-stomp: using git.\n"
+                            "Run util/contract-git.sh to re-enable resets."
+                        ),
+                    )
+                    if expanded and name == "pi-stomp"
+                    else Target(
+                        name,
+                        lambda n=name: self._reinstall_package(n),
+                        confirm=f"Reinstall {name}?\nChanges to its files will be lost.",
+                    ),
+                )
+            )
+            for name in self._modified_packages
+        ]
+
+    def _refresh_reset_packages_menu(self) -> None:
+        if not self._modified_packages:
+            self.pop_screen()
+            return
+        screen: Screen | None = self.current_screen()
+        if isinstance(screen, MenuScreen):
+            screen.set_rows(self._reset_package_rows())
+
+    def _reinstall_package(self, name: str) -> None:
+        screen: Screen | None = self.current_screen()
+        if isinstance(screen, MenuScreen):
+            menu = screen
+
+            def progress(title: str, frac: float, status: str, done: bool) -> None:
+                if done and frac >= 1.0:
+                    self._modified_packages = tuple(
+                        n for n in self._modified_packages if n != name
+                    )
+                menu.set_progress(title, frac, status, done=done)
                 self._mark_dirty(None)
 
-        threading.Thread(target=_check, daemon=True).start()
-
-    def _show_unverified_menu(self, unverified: tuple[str, ...]) -> None:
-        rows: list[Row] = [Row(prefix=name) for name in unverified]
-        self._push_menu("Unverified Packages", rows, back=True)
+            self._backends.data.reinstall_package(name, progress)
 
     def _show_audio_card_menu(self) -> None:
         rows: list[Row] = []
@@ -384,7 +441,7 @@ class RecoveryAppCore:
             )
             return f"Switch to {label}?\n{risk}"
         ask = f"Re-sync with {label}?" if target == current else f"Switch to {label}?"
-        return f"{ask}\nPackages newer than {label} will be reverted."
+        return f"{ask}\nNewer or modified packages will be reverted."
 
     def _change_channel(self, target: str) -> None:
         screen: Screen | None = self.current_screen()
@@ -404,7 +461,7 @@ class RecoveryAppCore:
         if isinstance(screen, MenuScreen):
             screen.set_rows(self._channel_rows())
         if self._main_menu is not None:
-            self._main_menu.set_rows(self._build_main_menu_rows(self._unverified))
+            self._main_menu.set_rows(self._build_main_menu_rows())
 
     def _show_domain_picker(self, mode: str) -> None:
         rows: list[Row] = []

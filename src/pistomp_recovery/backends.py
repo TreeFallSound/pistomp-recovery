@@ -186,10 +186,20 @@ class DataBackend(Protocol):
     def change_apt_channel(self, target: str, progress: ProgressCallback) -> bool:
         """Point the device's apt sources at channel ``target``, then reinstall, at
         the channel's own version, every package installed above anything the
-        channel offers. Picking the current channel re-runs that revert.
+        channel offers. Unless ``target`` is a less stable channel, packages with
+        modified files are reinstalled too. Picking the current channel re-runs
+        that revert.
 
         Runs on a worker thread like :meth:`install_packages`; progress()
         reports each step and ends with ``done=True``.
+        """
+        ...
+
+    def reinstall_package(self, name: str, progress: ProgressCallback) -> bool:
+        """Put back the packaged files of ``name``, at its installed version or,
+        if the channel no longer offers that, the channel's own.
+
+        Runs on a worker thread like :meth:`change_apt_channel`.
         """
         ...
 

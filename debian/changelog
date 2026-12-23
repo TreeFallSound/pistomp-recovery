@@ -1,3 +1,17 @@
+pistomp-recovery (0.1.0-41) trixie; urgency=medium
+
+  * When an update fails to download, recovery refreshes every package list
+    and tries once more, which repairs pedals whose Debian lists an older
+    recovery had deleted.
+  * New, sharper screens. The main menu is titled "Recovery and Updates".
+  * The Audio menu can go back from an external interface to the internal
+    audio card, on pedals that support choosing one.
+  * Loading a pedalboard checkpoints only that pedalboard.
+  * Restarting jack works when its audio driver is stuck, and no longer
+    brings up the crash screen the next time recovery opens.
+
+ -- Cam Gorrie <sastraxi@gmail.com>  Wed, 23 Dec 2026 05:24:37 +0000
+
 pistomp-recovery (0.1.0-41~pre3) trixie; urgency=medium
 
   * When an update fails to download, recovery refreshes every package list

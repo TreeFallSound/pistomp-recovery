@@ -131,9 +131,7 @@ class PedalboardFacet:
         if not self._on_device_branch(target):
             logger.info("Not on device branch; skipping pedalboard stamp")
             return None
-        item_path: Path = target / name
-        git_util.git("add", str(item_path), cwd=target, check=False)
-        return git_util.add_and_commit(target, f"stamp {name}")
+        return git_util.add_and_commit(target, f"stamp {name}", name)
 
     def rollback(self, name: str, target: RollbackTarget, path: Path | None = None) -> None:
         """Restore pedalboard to last stamp or factory state."""

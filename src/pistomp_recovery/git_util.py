@@ -38,10 +38,15 @@ def init_repo(path: Path) -> None:
         git("config", "user.name", "pistomp-recovery", cwd=path)
 
 
-def add_and_commit(path: Path, message: str) -> str | None:
-    """Commit all changes. Returns the commit hash, or None if nothing changed."""
-    git("add", "-A", cwd=path)
-    status: str = git("status", "--porcelain", cwd=path, check=False)
+def add_and_commit(path: Path, message: str, rel_path: str | None = None) -> str | None:
+    """Commit all changes, or only those under ``rel_path``.
+
+    Returns the commit hash, or None if nothing changed.
+    """
+    scope: list[str] = ["--", rel_path] if rel_path is not None else []
+    # `git add` fails on a path git has never seen; the status check covers that.
+    git("add", "-A", *scope, cwd=path, check=not scope)
+    status: str = git("status", "--porcelain", *scope, cwd=path, check=False)
     if not status:
         logger.debug("No changes to commit in %s", path)
         return None
@@ -53,6 +58,7 @@ def add_and_commit(path: Path, message: str) -> str | None:
         "commit",
         "-m",
         message,
+        *scope,
         cwd=path,
     )
     return git("rev-parse", "HEAD", cwd=path)
@@ -82,7 +88,7 @@ def rollback_path(path: Path, rel_path: str, ref: str | None = None) -> None:
     git("rm", "-rq", "--", rel_path, cwd=path, check=False)
     git("checkout", source_ref, "--", rel_path, cwd=path)
     git("clean", "-fd", "--", rel_path, cwd=path)
-    add_and_commit(path, f"rollback {rel_path} to {source_ref}")
+    add_and_commit(path, f"rollback {rel_path} to {source_ref}", rel_path)
 
 
 def create_factory_branch(path: Path) -> None:

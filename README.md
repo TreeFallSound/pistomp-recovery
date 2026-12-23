@@ -1,64 +1,43 @@
-pistomp-recovery
-==================
+# pistomp-recovery
 
->  Status: alpha. This application is 100% vibe coded, so expect bugs and poor code quality 🤖
+The update and recovery service for [pi-Stomp](https://github.com/TreeFallSound/pi-stomp). It takes over the pedal's LCD when pi-Stomp keeps crashing, or when you pick **Recovery** from the System Menu.
 
-Package update and recovery service for pi-Stomp.
+> Status: alpha. This application is 100% vibe coded, so expect bugs and poor code quality 🤖
 
-Runs as an exclusive LCD service (conflicts with mod-ala-pi-stomp). Activates via:
-- systemd OnFailure when the main app crashes 3+ times in 180 seconds
-- User selecting "Recovery" from the System Menu
+## What it does
 
-Features
---------
+- **Crash screen**: shows which service failed first and its log, and lets you resume or open the recovery menu.
+- **Restart Jack / Restart MOD**: restarts the audio stack without a reboot.
+- **Updates**: installs new versions of the pi-Stomp packages, one at a time or all together.
+- **Channel**: follows stable, testing or unstable packages. Moving down a channel reinstalls the older versions.
+- **Audio**: selects the fitted audio card, or goes back from an external interface to the internal one.
+- **Reset to Checkpoint**: puts back pedalboards, plugins, config files or packages as they were when last marked good. Plugins you added since then are removed.
+- **Factory Reset**: puts them back as they were when the card was flashed.
 
-- **Crash recovery** — Shows crash log with Resume/Recovery Menu options
-- **Action inbox** — Reset dirty items, update available packages — badge counts on main menu
-- **Per-pedalboard operations** — Stamp, rollback, or factory-reset individual pedalboards
-- **Per-package operations** — Update, stamp, or rollback individual packages with service restart awareness
-- **Factory reset** — Confirm dialog, then resets all facets and reboots
-- **Health check pipeline** — JACK → mod-host → mod-ui → pi-stomp after updates, with automatic rollback on failure
-- **Human-relative timestamps** — "3h ago", "yesterday", "Jun 3"
-- **Navigation stack** — Long-press back, persistent screen state, no per-event recreation
+Turn the encoder to move and click to select. The icon at the top right goes back, or exits to pi-Stomp.
 
-Architecture
-------------
-- **Facets**: git-backed versioned state (etckeeper model)
-  - config: default_config.yml, settings.yml
-  - pedalboards: .pedalboards/ git repo with per-subdirectory stamp/rollback
-  - packages: package-manager version manifests (apt on Debian, pacman on Arch)
-  - system: /boot/config.txt, /etc/jackdrc, ALSA state
-- **Items**: PedalboardItem and PackageItem data classes for per-unit operations
-- **PACKAGE_SERVICES**: maps packages to dependent services for restart ordering
-- **Package management**: distro-agnostic update/rollback with health checks (`apt`/`dpkg` on Debian, `pacman` on Arch)
-- **LCD UI**: pygame widget library, 320x240, navigation stack, ConfirmDialog overlay
+## `pistomp-stamp`
 
-CLI
----
-- `pistomp-recovery` — main service (started by systemd)
-- `pistomp-stamp stamp` — stamp all facets as known-good
-- `pistomp-stamp status` — show dirty state for all facets
+A checkpoint is made with `pistomp-stamp`. pi-Stomp calls it when a pedalboard loads. You can also run it yourself over SSH:
 
-Development
------------
-    uv sync --group dev
-    uv run pytest                # Run tests
-    uv run pytest --snapshot-update  # Accept changed widget snapshots
-    uv run ruff check src/       # Lint
-    uv run pyright src/           # Type check (zero errors required)
-    uv run pistomp-recovery-emulator  # Interactive pygame window
+```bash
+pistomp-stamp status                          # what has changed since the last checkpoint
+pistomp-stamp stamp                           # checkpoint everything
+pistomp-stamp stamp --facet config            # only this: pedalboards, plugins, packages, config or boot
+```
 
-Emulator controls:
-- ←/→ — Navigate menu
-- Enter/Space — Select
-- L — Long press (back/cancel)
-- Esc — Quit
-- --force-crash — Start in crash recovery mode
+## Development
 
-Packaging
----------
-This repo is deployment-agnostic source. The `.deb` build, systemd unit, and
-OTA apt-repo tooling live in `../pi-gen-pistomp` (see
-`debpkgs/pistomp-recovery/` and `docs/OTA.md` there). For fast dev iteration,
-rsync `src/pistomp_recovery/` straight over the installed site-packages on the
-device — see `CLAUDE.md` for the loop.
+Needs [uv](https://docs.astral.sh/uv/). No Pi hardware is required for the tests.
+
+```bash
+uv sync --group dev
+uv run pytest
+uv run pyright
+uv run ruff check .
+./deploy.sh            # try it on a pedal at pistomp.local
+```
+
+`AGENTS.md` is the front page for contributors, human or not. It lists the rules and says which page in `docs/` covers each area.
+
+The `.deb` packaging is in `debian/`. [pi-gen-pistomp](https://github.com/TreeFallSound/pi-gen-pistomp) builds it, publishes it to pedals and puts it in the OS image.

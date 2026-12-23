@@ -6,6 +6,7 @@ Runs RealDataBackend + real facets against the captured device fixture.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 
 import pytest
@@ -102,6 +103,74 @@ class TestActionRouting:
 
         assert settings_path.read_text().startswith("bank: null")
         assert config_txt_path.read_text() == config_txt_before
+
+
+class _FlakyManager:
+    """Downloads succeed only after a full index refresh, or never."""
+
+    def __init__(self, *, refresh_helps: bool, works_at_once: bool = False) -> None:
+        self.calls: list[str] = []
+        self._refresh_helps = refresh_helps
+        self._ready = works_at_once
+
+    def download(self, names: list[str]) -> bool:
+        self.calls.append("download")
+        return self._ready
+
+    def sync_db(self) -> bool:
+        self.calls.append("sync_db")
+        self._ready = self._refresh_helps
+        return True
+
+    def install(self, names: list[str]) -> bool:
+        self.calls.append("install")
+        return True
+
+
+class TestDownloadRetry:
+    @pytest.mark.parametrize(
+        ("manager", "calls", "outcome"),
+        [
+            (
+                _FlakyManager(refresh_helps=True, works_at_once=True),
+                ["download", "install"],
+                "Done",
+            ),
+            (
+                _FlakyManager(refresh_helps=True),
+                ["download", "sync_db", "download", "install"],
+                "Done",
+            ),
+            (
+                _FlakyManager(refresh_helps=False),
+                ["download", "sync_db", "download"],
+                "Download failed",
+            ),
+        ],
+        ids=["no-refresh-needed", "refresh-repairs", "gives-up-after-one-retry"],
+    )
+    def test_failed_download_refreshes_every_index_once(
+        self,
+        data: RealDataBackend,
+        monkeypatch: pytest.MonkeyPatch,
+        manager: _FlakyManager,
+        calls: list[str],
+        outcome: str,
+    ) -> None:
+        monkeypatch.setattr(data, "_manager", manager)
+        finished = threading.Event()
+        titles: list[str] = []
+
+        def progress(title: str, frac: float, status: str, done: bool) -> None:
+            titles.append(title)
+            if done:
+                finished.set()
+
+        # Not in PACKAGE_SERVICES, so nothing is restarted.
+        data.install_packages(["lg-pistomp"], progress)
+        assert finished.wait(10)
+        assert manager.calls == calls
+        assert titles[-1] == outcome
 
 
 class TestNoOrphanFacets:

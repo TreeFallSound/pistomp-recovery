@@ -384,7 +384,7 @@ class RecoveryAppCore:
             )
             return f"Switch to {label}?\n{risk}"
         ask = f"Re-sync with {label}?" if target == current else f"Switch to {label}?"
-        return f"{ask}\nPackages newer than {label} will be reverted."
+        return f"{ask}\nNewer or modified packages will be reverted."
 
     def _change_channel(self, target: str) -> None:
         screen: Screen | None = self.current_screen()

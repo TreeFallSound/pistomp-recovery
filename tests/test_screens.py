@@ -237,10 +237,10 @@ def test_channel_confirm_text() -> None:
     )
     assert confirm("testing", "unstable").startswith("Switch to Unstable?\nUntested")
     assert confirm("unstable", "testing") == (
-        "Switch to Testing?\nPackages newer than Testing will be reverted."
+        "Switch to Testing?\nNewer or modified packages will be reverted."
     )
     assert confirm("stable", "stable") == (
-        "Re-sync with Stable?\nPackages newer than Stable will be reverted."
+        "Re-sync with Stable?\nNewer or modified packages will be reverted."
     )
 
 

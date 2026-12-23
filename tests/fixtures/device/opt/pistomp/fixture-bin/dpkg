@@ -1,4 +1,5 @@
 #!/bin/sh
-# Fixture dpkg: --verify exits clean (no drifted packages) unless a marker exists.
-if [ -f "$(dirname "$0")/../verify-dirty" ]; then exit 1; fi
+# Fixture dpkg: --verify reports no drift unless a marker exists. Like the real
+# one, it exits 0 either way.
+if [ -f "$(dirname "$0")/../verify-dirty" ]; then echo "??5??????   /usr/bin/drifted"; fi
 exit 0

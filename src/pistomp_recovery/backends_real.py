@@ -391,6 +391,10 @@ class RealDataBackend(DataBackend):
             return False
         sources_dir = self._paths.apt_sources_dir
         label = channel.CHANNEL_LABELS[target]
+        current = self.apt_channel()
+        moving_up = current is not None and channel.CHANNELS.index(
+            target
+        ) > channel.CHANNELS.index(current)
 
         def status(title: str, frac: float) -> Callable[[str], None]:
             def on_line(line: str) -> None:
@@ -427,7 +431,20 @@ class RealDataBackend(DataBackend):
                 progress("Update failed", 0.1, f"Pick {label} again to retry.", True)
                 return
 
-            plan = channel.plan_revert(installed, offered_versions(PISTOMP_APT_ORIGIN))
+            # Moving up promises only newer packages, so it leaves edits alone.
+            modified: set[str] = set()
+            if not moving_up:
+                progress("Checking installed files", 0.4, "", False)
+                modified.update(manager.verify_packages(tuple(installed)))
+            # A git-expanded tree is the developer's; updates refuse it too.
+            kept_git = "pi-stomp" in modified and self._paths.pistomp_expanded_marker.exists()
+            if kept_git:
+                logger.info("pi-stomp is modified but uses git; not reinstalling it")
+                modified.discard("pi-stomp")
+
+            plan = channel.plan_revert(
+                installed, offered_versions(PISTOMP_APT_ORIGIN), modified
+            )
             for name in plan.stranded:
                 logger.info("%s is not on %s; left installed", name, target)
             if plan.reinstall:
@@ -440,6 +457,8 @@ class RealDataBackend(DataBackend):
                 if _restart_services(list(plan.reinstall), progress):
                     return
                 progress(f"On {label}", 1.0, f"{n} reverted. Click to continue.", True)
+            elif kept_git:
+                progress(f"On {label}", 1.0, "pi-stomp kept: using git.", True)
             else:
                 progress(f"On {label}", 1.0, "Click to continue.", True)
 

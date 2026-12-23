@@ -3,8 +3,8 @@
  Testing
  Unsta╔═════════════════════════╗urrent
       ║    Switch to Stable?    ║
-      ║   Packages newer than   ║
-      ║     Stable will be      ║
+      ║    Newer or modified    ║
+      ║    packages will be     ║
       ║        reverted.        ║
       ║                         ║
       ║    No            Yes    ║

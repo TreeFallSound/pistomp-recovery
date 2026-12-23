@@ -1,0 +1,92 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.1.0
+
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+
+      - name: Run tests
+        run: uv run pytest
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.1.0
+
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+
+      - name: Run ruff
+        run: uv run ruff check .
+
+      - name: Run pyright
+        run: uv run pyright
+
+  package:
+    name: Build the .deb
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - name: Install git for checkout
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git
+
+      - uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh \
+            | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh
+          # Only what Debian lacks may come from our repo, as in pi-gen-pistomp's own build.
+          echo "deb [arch=arm64 trusted=yes] https://treefallsound.github.io/pi-gen-pistomp trixie main" \
+            > /etc/apt/sources.list.d/pistomp.list
+          printf 'Package: *\nPin: origin treefallsound.github.io\nPin-Priority: 100\n' > /etc/apt/preferences.d/pistomp
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends build-essential
+          apt-get build-dep -y -qq --no-install-recommends ./
+
+      - name: Build
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          dpkg-buildpackage -b -us -uc
+          mkdir deb && mv ../*.deb deb/
+          dpkg-deb --info deb/*.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: deb/
+
+  publish:
+    name: Publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, lint, package]
+    runs-on: ubuntu-latest
+    steps:
+      # It builds this branch's tip and publishes it: a new debian/changelog
+      # version to pedals, anything else to trixie-unstable.
+      - name: Start pi-gen-pistomp's packages workflow
+        env:
+          GH_TOKEN: ${{ secrets.PI_GEN_PISTOMP_TOKEN }}
+        run: |
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::warning::PI_GEN_PISTOMP_TOKEN is not set; pi-gen-pistomp's nightly run will publish this instead"
+            exit 0
+          fi
+          gh workflow run packages.yml --repo TreeFallSound/pi-gen-pistomp --ref main

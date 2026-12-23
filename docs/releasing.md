@@ -30,6 +30,6 @@ CI also builds every PR; the `.deb` is the `deb` artifact of its run. Afterwards
 
 Merging without a new version releases nothing: it becomes a snapshot on `trixie-unstable`.
 
-**Publish** needs the `PI_GEN_PISTOMP_TOKEN` secret: a fine-grained token with only Actions write access to `pi-gen-pistomp`. Without it, or if the dispatch is lost, `pi-gen-pistomp`'s nightly run publishes instead. That run takes `main` as it is and does not look at CI here.
+If **Publish** fails, `pi-gen-pistomp`'s nightly run publishes instead. That run takes `main` as it is and does not look at CI here. The token **Publish** uses, and how to publish by hand, are in `pi-gen-pistomp/docs/source-repos.md`.
 
 There is no un-merging a release: apt never downgrades. Fix it with a newer version.

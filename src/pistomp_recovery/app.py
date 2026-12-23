@@ -13,7 +13,7 @@ import time
 from typing import Callable
 
 from pistomp_recovery import git_util
-from pistomp_recovery.backends import AppBackends, ProgressCallback
+from pistomp_recovery.backends import AppBackends
 from pistomp_recovery.constants import (
     AUDIO_CARD_OVERLAYS,
     DOMAIN_PLUGINS,
@@ -72,7 +72,7 @@ class RecoveryAppCore:
         self._pending_lcd_clip: Box | None = None
         self._screen_stack: list[Screen] = []
         self._main_menu: MenuScreen | None = None
-        self._unverified: tuple[str, ...] = ()
+        self._modified_packages: tuple[str, ...] = ()
 
     def _mark_dirty(self, rect: Box | None = None) -> None:
         """Record a dirty region; drawing and pushing happen on the main loop."""
@@ -248,8 +248,8 @@ class RecoveryAppCore:
                 Row((Target(f"Channel: {CHANNEL_LABELS[channel]}", self._show_channel_menu),))
             )
         rows.append(Row((Target(f"Audio: {card or 'unknown'}", self._show_audio_card_menu),)))
-        if self._unverified:
-            rows.append(Row((Target("Reset Packages", self._show_reset_packages_menu),)))
+        if channel is not None:
+            rows.append(Row((Target("Reset Packages", self._check_modified_packages),)))
         rows += [
             Row(
                 (
@@ -274,17 +274,28 @@ class RecoveryAppCore:
         return rows
 
     def _show_main_menu(self) -> None:
-        menu = self._push_menu("Recovery and Updates", self._build_main_menu_rows(), back=False)
-        self._main_menu = menu
+        self._main_menu = self._push_menu(
+            "Recovery and Updates", self._build_main_menu_rows(), back=False
+        )
 
-        def _check() -> None:
-            unverified = self._backends.data.unverified_packages()
-            if unverified:
-                self._unverified = unverified
-                menu.set_rows(self._build_main_menu_rows())
-                self._mark_dirty(None)
+    def _check_modified_packages(self) -> None:
+        """Verify every package behind a popup, then list the modified ones."""
+        screen: Screen | None = self.current_screen()
+        if not isinstance(screen, MenuScreen):
+            return
+        menu = screen
+        menu.open_busy("Checking installed files...")
 
-        threading.Thread(target=_check, daemon=True).start()
+        def _run() -> None:
+            self._modified_packages = self._backends.data.unverified_packages()
+            if self._modified_packages:
+                menu.close_dialog()
+                self._show_reset_packages_menu()
+            else:
+                menu.open_notice("Nothing to reset.\nNo package files have changed.")
+            self._mark_dirty(None)
+
+        threading.Thread(target=_run, daemon=True).start()
 
     def _show_reset_packages_menu(self) -> None:
         self._push_menu(
@@ -315,13 +326,11 @@ class RecoveryAppCore:
                     ),
                 )
             )
-            for name in self._unverified
+            for name in self._modified_packages
         ]
 
     def _refresh_reset_packages_menu(self) -> None:
-        if self._main_menu is not None:
-            self._main_menu.set_rows(self._build_main_menu_rows())
-        if not self._unverified:
+        if not self._modified_packages:
             self.pop_screen()
             return
         screen: Screen | None = self.current_screen()
@@ -331,22 +340,17 @@ class RecoveryAppCore:
     def _reinstall_package(self, name: str) -> None:
         screen: Screen | None = self.current_screen()
         if isinstance(screen, MenuScreen):
-            self._backends.data.reinstall_package(name, self._recheck_progress(screen))
+            menu = screen
 
-    def _recheck_progress(self, menu: MenuScreen) -> ProgressCallback:
-        """Progress on ``menu`` that, before reporting success, looks again for
-        modified packages. Backends call it from their worker thread.
-        """
-
-        def progress(title: str, frac: float, status: str, done: bool) -> None:
-            if done and frac >= 1.0:
-                menu.set_progress(title, frac, "Checking installed files", done=False)
+            def progress(title: str, frac: float, status: str, done: bool) -> None:
+                if done and frac >= 1.0:
+                    self._modified_packages = tuple(
+                        n for n in self._modified_packages if n != name
+                    )
+                menu.set_progress(title, frac, status, done=done)
                 self._mark_dirty(None)
-                self._unverified = self._backends.data.unverified_packages()
-            menu.set_progress(title, frac, status, done=done)
-            self._mark_dirty(None)
 
-        return progress
+            self._backends.data.reinstall_package(name, progress)
 
     def _show_audio_card_menu(self) -> None:
         rows: list[Row] = []
@@ -443,7 +447,12 @@ class RecoveryAppCore:
         screen: Screen | None = self.current_screen()
         if not isinstance(screen, MenuScreen):
             return
-        progress = self._recheck_progress(screen)
+        menu = screen
+
+        def progress(title: str, frac: float, status: str, done: bool) -> None:
+            menu.set_progress(title, frac, status, done=done)
+            self._mark_dirty(None)
+
         progress(f"Switching to {CHANNEL_LABELS[target]}", 0.0, "", False)
         self._backends.data.change_apt_channel(target, progress)
 

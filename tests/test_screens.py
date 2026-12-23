@@ -2,6 +2,7 @@
 """Screen and flow tests driven through the real backends on the device fixture."""
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Iterator
 from typing import Callable
@@ -121,24 +122,38 @@ class TestMainMenu:
         harness.inject()
         assert "Audio: Steinberg UR22C" in harness.nav_labels()
 
-    def test_main_menu_offers_to_reset_modified_packages(
-        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
-    ) -> None:
-        device.modify_file("pi-stomp", "/opt/pistomp/pi-stomp/modalapistomp.py")
-        harness.app._screen_stack.clear()
-        harness.app._show_main_menu()
-        deadline = time.monotonic() + 6.0
-        while time.monotonic() < deadline:
-            harness._flush()
-            if "Reset Packages" in harness.nav_labels():
-                break
-            time.sleep(0.02)
+    def test_reset_packages_sits_between_audio_and_checkpoint(self, harness: AppHarness) -> None:
         labels = harness.nav_labels()
         at = labels.index("Reset Packages")
         assert labels[at - 1].startswith("Audio:")
         assert labels[at + 1] == "Reset to Checkpoint"
-        harness.redraw()
-        snapshot()
+
+    def test_opening_recovery_does_not_verify_packages(
+        self, harness: AppHarness, device: DeviceFixture
+    ) -> None:
+        log = device.path("/opt/pistomp/dpkg.log")
+        device.path("/opt/pistomp/fixture-bin/dpkg").write_text(f'#!/bin/sh\necho x >> "{log}"\n')
+        harness.app._screen_stack.clear()
+        harness.app._show_main_menu()
+        time.sleep(0.5)
+        assert not log.exists()
+        harness.select("Reset Packages")
+        _wait_for_reset_check(harness)
+        assert log.exists()
+
+
+def _wait_for_reset_check(harness: AppHarness) -> None:
+    """Wait until the check's popup gives way to the list or an OK button."""
+    deadline = time.monotonic() + 6.0
+    while time.monotonic() < deadline:
+        menu = harness._menu()
+        assert menu is not None
+        dialog = menu._confirm_dialog
+        if menu._title == "Reset Packages" or (dialog and dialog._on_confirm):
+            harness.redraw()
+            return
+        time.sleep(0.02)
+    raise TimeoutError("package check did not finish")
 
 
 class TestResetPackagesMenu:
@@ -146,12 +161,8 @@ class TestResetPackagesMenu:
         for name in packages:
             device.modify_file(name, f"/opt/pistomp/{name}/changed.py")
         device.set_installed({"pi-stomp": "3.4.1-0"})
-        harness.app._screen_stack.clear()
-        harness.app._show_main_menu()
-        deadline = time.monotonic() + 6.0
-        while "Reset Packages" not in harness.nav_labels() and time.monotonic() < deadline:
-            time.sleep(0.02)
         harness.select("Reset Packages")
+        _wait_for_reset_check(harness)
 
     @staticmethod
     def _apt_get(device: DeviceFixture, on_install: str) -> None:
@@ -183,7 +194,31 @@ class TestResetPackagesMenu:
         snapshot("done")
         harness.inject(InputEvent.CLICK)
         assert "Reset to Checkpoint" in harness.nav_labels()
-        assert "Reset Packages" not in harness.nav_labels()
+
+    def test_popup_ignores_input_while_checking(
+        self,
+        harness: AppHarness,
+        monkeypatch: pytest.MonkeyPatch,
+        snapshot: Callable[..., None],
+    ) -> None:
+        finish = threading.Event()
+
+        def verify() -> tuple[str, ...]:
+            finish.wait(5.0)
+            return ()
+
+        monkeypatch.setattr(harness.app._backends.data, "unverified_packages", verify)
+        harness.select("Reset Packages")
+        harness.inject(InputEvent.CLICK, InputEvent.RIGHT, InputEvent.CLICK)
+        harness.redraw()
+        snapshot("checking")
+        finish.set()
+        _wait_for_reset_check(harness)
+        snapshot("nothing")
+        harness.inject(InputEvent.CLICK)
+        assert "Reset to Checkpoint" in harness.nav_labels()
+        menu = harness._menu()
+        assert menu is not None and menu._state == "LIST"
 
     def test_reset_one_of_two_keeps_the_other_listed(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]

@@ -443,7 +443,9 @@ class RealDataBackend(DataBackend):
                 modified.discard("pi-stomp")
 
             plan = channel.plan_revert(
-                installed, offered_versions(PISTOMP_APT_ORIGIN), modified
+                installed,
+                offered_versions(PISTOMP_APT_ORIGIN, str(self._paths.apt_lists_dir)),
+                modified,
             )
             for name in plan.stranded:
                 logger.info("%s is not on %s; left installed", name, target)

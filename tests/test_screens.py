@@ -122,9 +122,9 @@ class TestMainMenu:
         assert "Audio: Steinberg UR22C" in harness.nav_labels()
 
     def test_main_menu_flags_unverified_packages(
-        self, harness: AppHarness, device: DeviceFixture
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
-        (device.path("/opt/pistomp/verify-dirty")).write_text("")
+        device.modify_file("pi-stomp", "/opt/pistomp/pi-stomp/modalapistomp.py")
         harness.app._screen_stack.clear()
         harness.app._show_main_menu()
         deadline = time.monotonic() + 6.0
@@ -133,7 +133,9 @@ class TestMainMenu:
             if any("unverified" in label for label in harness.nav_labels()):
                 break
             time.sleep(0.02)
-        assert any("unverified" in label for label in harness.nav_labels())
+        assert "1 package unverified" in harness.nav_labels()
+        harness.redraw()
+        snapshot()
 
 
 class TestAudioCardMenu:
@@ -196,6 +198,37 @@ class TestAudioCardMenu:
 
 
 class TestChannelMenu:
+    # The captured device follows Unstable. These are the versions Stable offers.
+    _STABLE = {
+        "jack2-pistomp": "1.9.22-9",
+        "pi-stomp": "3.4.1-0",
+        "pistomp-audio": "1.1.0-4",
+        "pistomp-recovery": "0.1.0-40",
+    }
+
+    @staticmethod
+    def _confirm_and_wait(harness: AppHarness) -> None:
+        harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            harness._flush()
+            menu = harness._menu()
+            if menu is not None and menu._state == "PROGRESS" and menu._progress_done:
+                break
+            time.sleep(0.02)
+        harness.redraw()
+
+    def _follow_stable_with_deployed_pi_stomp(
+        self, harness: AppHarness, device: DeviceFixture
+    ) -> None:
+        for suite in ("testing", "unstable"):
+            (device.paths.apt_sources_dir / f"pistomp-{suite}.list").unlink()
+        device.set_installed(self._STABLE)
+        device.modify_file("pi-stomp", "/opt/pistomp/pi-stomp/modalapistomp.py")
+        harness.app._screen_stack.clear()
+        harness.app._show_main_menu()
+        harness.inject()
+
     def test_channel_submenu_marks_current(
         self, harness: AppHarness, snapshot: Callable[..., None]
     ) -> None:
@@ -209,18 +242,12 @@ class TestChannelMenu:
     def test_leaving_a_channel_warns_and_switches(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
+        # Reverting recovery itself would end the process instead of this screen.
+        device.set_installed({"pistomp-recovery": self._STABLE["pistomp-recovery"]})
         harness.select("Channel: Unstable")
         harness.select("Stable")
         snapshot("confirm")
-        harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
-        deadline = time.monotonic() + 4.0
-        while time.monotonic() < deadline:
-            harness._flush()
-            menu = harness._menu()
-            if menu is not None and menu._state == "PROGRESS" and menu._progress_done:
-                break
-            time.sleep(0.02)
-        harness._flush()
+        self._confirm_and_wait(harness)
         snapshot("done")
         assert not (device.paths.apt_sources_dir / "pistomp-testing.list").exists()
         assert not (device.paths.apt_sources_dir / "pistomp-unstable.list").exists()
@@ -228,6 +255,26 @@ class TestChannelMenu:
         menu = harness._menu()
         assert menu is not None
         assert [row.right for row in menu._rows] == ["current", "", ""]
+
+    def test_resync_reverts_a_deployed_package(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        self._follow_stable_with_deployed_pi_stomp(harness, device)
+        harness.select("Channel: Stable")
+        harness.select("Stable")
+        snapshot("confirm")
+        self._confirm_and_wait(harness)
+        snapshot("done")
+
+    def test_resync_keeps_a_git_expanded_pi_stomp(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        device.write("/opt/pistomp/pi-stomp/.git/EXPANDED", "")
+        self._follow_stable_with_deployed_pi_stomp(harness, device)
+        harness.select("Channel: Stable")
+        harness.select("Stable")
+        self._confirm_and_wait(harness)
+        snapshot("done")
 
 
 def test_channel_confirm_text() -> None:

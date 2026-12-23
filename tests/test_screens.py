@@ -2,7 +2,6 @@
 """Screen and flow tests driven through the real backends on the device fixture."""
 from __future__ import annotations
 
-import threading
 import time
 from collections.abc import Iterator
 from typing import Callable
@@ -196,23 +195,14 @@ class TestResetPackagesMenu:
         assert "Reset to Checkpoint" in harness.nav_labels()
 
     def test_popup_ignores_input_while_checking(
-        self,
-        harness: AppHarness,
-        monkeypatch: pytest.MonkeyPatch,
-        snapshot: Callable[..., None],
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
-        finish = threading.Event()
-
-        def verify() -> tuple[str, ...]:
-            finish.wait(5.0)
-            return ()
-
-        monkeypatch.setattr(harness.app._backends.data, "unverified_packages", verify)
+        hold = device.write("/opt/pistomp/fixture-state/verify.hold", "")
         harness.select("Reset Packages")
         harness.inject(InputEvent.CLICK, InputEvent.RIGHT, InputEvent.CLICK)
         harness.redraw()
         snapshot("checking")
-        finish.set()
+        hold.unlink()
         _wait_for_reset_check(harness)
         snapshot("nothing")
         harness.inject(InputEvent.CLICK)

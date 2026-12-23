@@ -1,0 +1,38 @@
+# Packages and channels
+
+Recovery updates only the packages in our own apt repo, found by `Origin: pistomp` in apt's downloaded lists. How that repo is built and published is in `pi-gen-pistomp`, `docs/OTA.md`.
+
+`packages/manager.py` has a `PackageManager` protocol with two implementations. `AptManager` is what pedals use. `PacmanManager` is for an Arch image that nothing builds at present.
+
+## Looking for updates
+
+- `discover_packages()` returns every package the repo offers, installed or not. That is how a brand-new package reaches pedals that are already out there.
+- The refresh reads our sources only, through a temporary `SourceParts` directory (`_pistomp_scope()`), because the Debian mirrors are slow. `APT::Get::List-Cleanup=0` stops apt deleting the Debian indexes meanwhile; without them no Debian dependency resolves.
+- The scoped run keeps apt's package caches off disk. Otherwise every later apt call rebuilds the full cache: 22 s and 120 MB on a Pi 3A+.
+- Whether a package is installed comes from `dpkg-query`, never from `apt list`, which marks a removed package as `now` too.
+
+If `~/pi-stomp` was turned into a git repo with `util/expand-git.sh`, recovery refuses to update `pi-stomp`, and **Update All** skips it.
+
+## Installing
+
+Download, install, then restart the services that `PACKAGE_SERVICES` lists for those packages, if they are running. **When you add a package that a running service loads, add it there.** Dictionary order is restart order. A package that isn't listed takes effect at the next boot. An update to recovery itself restarts recovery last.
+
+If the install fails, `install_from_cache()` reinstalls the last `.deb` by file name in apt's cache, which may be the new version rather than the old one. There is no health check after an update.
+
+`install_version()` serves rollbacks. It tries `/opt/pistomp/factory-debs`, then apt's cache, then the repo, which no longer has most old versions.
+
+## Channels
+
+A pedal's channel is the set of files in `/etc/apt/sources.list.d/`. Each suite includes the ones above it:
+
+| Channel | Files | Suite |
+| --- | --- | --- |
+| Stable | `pistomp.list` | `trixie` |
+| Testing | + `pistomp-testing.list` | `trixie-testing` |
+| Unstable | + `pistomp-unstable.list` | `trixie-unstable` |
+
+The extra files copy the address and options from `pistomp.list`, so a pedal pointed at a fork stays on it.
+
+apt never downgrades by itself. Switching therefore runs a full `apt-get update`, then `plan_revert()` picks each installed package that is newer than everything the channel offers, and `install_exact()` installs the channel's versions in one transaction. `--no-remove` makes apt fail rather than remove something to get there. A package the channel doesn't have at all is left installed.
+
+`packages/debversion.py` compares versions as dpkg does, in Python, so that the tests run off a pedal.

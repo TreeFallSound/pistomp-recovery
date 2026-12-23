@@ -17,7 +17,7 @@ If `~/pi-stomp` was turned into a git repo with `util/expand-git.sh`, recovery r
 
 Download, install, then restart the services that `PACKAGE_SERVICES` lists for those packages, if they are running. **When you add a package that a running service loads, add it there.** Dictionary order is restart order. A package that isn't listed takes effect at the next boot. An update to recovery itself restarts recovery last.
 
-If the install fails, `install_from_cache()` reinstalls the last `.deb` by file name in apt's cache, which may be the new version rather than the old one. There is no health check after an update.
+If apt reports that the install failed, `install_from_cache()` runs `dpkg -i` on the last matching `.deb` by file name in apt's cache. **It usually retries the new version instead of restoring the old one**, because the update was just downloaded there and the image ships with the cache empty. There is no health check after an update.
 
 `install_version()` serves rollbacks. It tries `/opt/pistomp/factory-debs`, then apt's cache, then the repo, which no longer has most old versions.
 

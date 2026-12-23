@@ -27,12 +27,9 @@ The repos and stamp files are in `/home/pistomp/.pistomp-recovery/`. Names to wa
 
 ## Who makes checkpoints
 
-pi-Stomp runs `pistomp-stamp stamp <bundle>` when a pedalboard loads. The image seeds `packages.stamp` with the factory versions. Nothing else stamps by itself: `config`, `boot`, `plugins` and `packages` move only when someone runs `pistomp-stamp`.
+pi-Stomp runs `pistomp-stamp stamp <bundle>` when a pedalboard loads, which checkpoints that board and nothing else. Up to 0.1.0-40 the same command also stamped every other facet. The image seeds `packages.stamp` with the factory versions. Nothing else stamps by itself: `config`, `boot`, `plugins` and `packages` move only when someone runs `pistomp-stamp`. TreeFallSound/pi-stomp#284 would make pi-Stomp stamp `boot` and `config`.
 
-Known gaps:
-
-- `stamp_item()` for a pedalboard commits the whole repo (`git add -A`), so unsaved changes in other boards become their checkpoint too. A rollback does the same.
-- Installing an update doesn't stamp, so "Reset to Checkpoint" on packages goes back to the last manual stamp, or to the factory versions.
+**Known gap:** nothing stamps `packages` after an update, so "Reset to Checkpoint" on packages goes back to the last manual stamp, or to the factory versions.
 
 ## Adding a facet
 

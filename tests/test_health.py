@@ -8,7 +8,11 @@ from unittest.mock import patch
 
 import pytest
 
-from pistomp_recovery.packages.health import first_onfailure_unit, service_journal
+from pistomp_recovery.packages.health import (
+    first_onfailure_unit,
+    service_journal,
+    unit_states,
+)
 
 _PERMISSION_ERROR: str = "No journal files were opened due to insufficient permissions."
 
@@ -137,3 +141,11 @@ def test_first_onfailure_unit_reads_recovery_exits_from_the_journal() -> None:
         first_onfailure_unit(_CHAIN)
     argv: list[str] = mock_run.call_args.args[0]
     assert "pistomp-recovery.service" in argv
+
+
+def test_unit_states_matches_blocks_to_units_in_order() -> None:
+    out = "Result=success\nActiveState=active\n\nResult=exit-code\nActiveState=activating\n"
+    with patch("subprocess.run", return_value=_completed(stdout=out)) as mock_run:
+        states = unit_states(["jack", "mod-host"])
+    assert states == {"jack": ("active", "success"), "mod-host": ("activating", "exit-code")}
+    assert mock_run.call_count == 1

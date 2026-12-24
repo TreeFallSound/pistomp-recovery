@@ -1,6 +1,8 @@
 # Hardware
 
-`hardware/` follows pi-stomp's drivers, and uses the same GPIO and SPI libraries. When something misbehaves, compare with pi-stomp first.
+`hardware/` follows pi-stomp's drivers: same pins, same bytes to the panel, same encoder decoding. When something misbehaves, compare with pi-stomp first.
+
+We differ on purpose in one way: we call `lgpio` and `spidev` directly, as `lcd-splash` does, where pi-stomp goes through Blinka, `adafruit_rgb_display` and gpiozero. Those are slow to import, and the player is waiting.
 
 | | v2 (Core, Pi 3/4) | v3 (Tre, Pi 5) |
 | --- | --- | --- |
@@ -13,13 +15,13 @@
 
 ## The LCD
 
-An ILI9341 driven in landscape, at 80 MHz, with D/C on GPIO 6 and reset on GPIO 5. Full and partial updates take the same path: rasterise the cells, then `_block_fast()` writes them under a single lock, in chunks of the kernel's spidev buffer size.
+An ILI9341 driven in landscape, at 80 MHz, with D/C on GPIO 6 and reset on GPIO 5. Full and partial updates take the same path: rasterise the cells, then `_block()` writes them in chunks of the kernel's spidev buffer size.
 
 - **Don't reset a panel that is already running.** `/run/lcd.init` means `lcd-splash` has initialised it. We adopt it, so the player sees no white flash.
 - **GPIO 5 has no pull-up on v2.** It would float low through a reboot and hold the panel white, so our `postinst` adds `gpio=5=pu` to `config.txt`.
 - **`flip` means the opposite of pi-stomp's `LcdIli9341.flip`.** Here `True` mirrors both axes.
-- **Release lines with `_free_line()`.** Blinka's `deinit()` keeps the GPIO line claimed until the process exits, and `lcd-splash` then can't draw.
+- **`cleanup()` frees CS and D/C but not reset.** `lcd-splash` can't draw while we hold the first two. Reset, if we claimed it, would float low on v2.
 
 ## Claiming pins
 
-pi-Stomp may still hold its GPIO lines when we start. The encoder and the v2 switch retry for about ten seconds. If they never get the pin they log it and carry on, which looks like a menu that ignores the knob.
+pi-Stomp may still hold its GPIO lines when we start, so every claim retries for ten seconds. Without the panel we exit. Without an input pin we log it and carry on, which looks like a menu that ignores the knob.

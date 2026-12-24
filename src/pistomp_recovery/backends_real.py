@@ -127,7 +127,6 @@ class LcdDisplayBackend(DisplayBackend):
         self._grid.clear()
         self._lcd.init()
         self._initialized = True
-        self.update(None)
 
     def cleanup(self) -> None:
         if self._initialized:
@@ -179,6 +178,21 @@ class RealDataBackend(DataBackend):
         self._paths: DevicePaths = paths
         self._internet: bool | None = None
         self._update_items: list[Item] | None = None
+        self._setup_lock: threading.Lock = threading.Lock()
+        self._registered: bool = False
+
+    def _all_facets(self) -> dict[str, Facet]:
+        with self._setup_lock:
+            if not self._registered:
+                try:
+                    register_default_facets(self._manager, self._paths)
+                    self._registered = True
+                except Exception:
+                    logger.exception("Could not set up every facet")
+            return all_facets()
+
+    def prepare(self) -> None:
+        self._all_facets()
 
     def has_internet(self) -> bool:
         if self._internet is None:
@@ -268,7 +282,7 @@ class RealDataBackend(DataBackend):
         return all_domains
 
     def _facets_for(self, domain: str) -> list[Facet]:
-        facets = all_facets()
+        facets = self._all_facets()
         return [f for key in DOMAIN_FACETS.get(domain, ()) if (f := facets.get(key)) is not None]
 
     def domain_items(self, mode: str, domain: str) -> list[Item]:
@@ -308,7 +322,7 @@ class RealDataBackend(DataBackend):
     def domain_summary(self, mode: str, domain: str) -> str:
         if domain != "plugins" or mode != "factory":
             return ""
-        facet = all_facets().get("plugins")
+        facet = self._all_facets().get("plugins")
         if facet is None:
             return ""
         try:
@@ -327,6 +341,7 @@ class RealDataBackend(DataBackend):
         return audio_card.active_card(text)
 
     def change_audio_card(self, name: str) -> bool:
+        self._all_facets()  # records the factory config.txt, if nothing has yet
         config = self._paths.boot_firmware_dir / "config.txt"
         try:
             text = config.read_text()
@@ -369,6 +384,7 @@ class RealDataBackend(DataBackend):
         return cached.get("NAME") or card_id
 
     def reset_audio_to_hat(self) -> bool:
+        self._all_facets()  # records the factory /etc/default/jack, if nothing has yet
         proc = subprocess.run(
             ["sudo", "-n", str(self._paths.audio_select), "reset"], capture_output=True, text=True
         )
@@ -447,7 +463,7 @@ class RealDataBackend(DataBackend):
         return True
 
     def factory_plugin_size(self) -> int | None:
-        facet = all_facets().get("plugins")
+        facet = self._all_facets().get("plugins")
         if facet is None:
             return None
         try:
@@ -457,7 +473,7 @@ class RealDataBackend(DataBackend):
             return None
 
     def reset_factory_plugins(self, progress: ProgressCallback) -> bool:
-        facet = all_facets().get("plugins")
+        facet = self._all_facets().get("plugins")
         if facet is None:
             progress("Failed", 0.0, "Plugin facet not available.", True)
             return False
@@ -565,7 +581,6 @@ def make_real_backends(
     input: InputBackend | None = None,
 ) -> AppBackends:
     manager = detect_package_manager(paths)
-    register_default_facets(manager, paths)
     return AppBackends(
         display=display or LcdDisplayBackend(),
         input=input or GpioInputBackend(),

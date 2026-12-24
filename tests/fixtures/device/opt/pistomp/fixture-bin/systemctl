@@ -3,6 +3,16 @@
 # defaulting to active/success; other verbs succeed silently.
 base="$(dirname "$0")/../fixture-state"
 cmd="$1"; shift
+# `show --property=ActiveState,Result <unit>...`: one blank-line-separated block per unit.
+if [ "$cmd" = show ] && [ "$1" = "--property=ActiveState,Result" ]; then
+  shift
+  for u in "$@"; do
+    state=active; [ -f "$base/$u.state" ] && state="$(cat "$base/$u.state")"
+    result=success; [ -f "$base/$u.Result" ] && result="$(cat "$base/$u.Result")"
+    printf 'ActiveState=%s\nResult=%s\n\n' "$state" "$result"
+  done
+  exit 0
+fi
 state="" ; prop="Result"; unit=""
 for a in "$@"; do
   case "$a" in

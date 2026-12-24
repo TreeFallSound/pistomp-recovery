@@ -32,7 +32,14 @@
 
 Our unit has `Conflicts=mod-ala-pi-stomp.service mod-ui.service`, so starting recovery stops pi-Stomp, and starting pi-Stomp stops recovery. Only one of them drives the LCD.
 
-`diagnose_crash()` then decides between the crash screen and the main menu. **It must run first in `main()`**, before anything stops or starts a service and changes the evidence. Three signals, because no single one is reliable:
+The player is waiting, so the first frame comes before anything that can follow it:
+
+1. `lcd-splash` paints "Starting recovery" before Python runs. Its package adds that to our unit.
+2. `main()` starts `diagnose_crash()` on a thread and imports the rest meanwhile. A slow import on this path is a slow start.
+3. `init()` claims the panel and draws the crash screen or the menu, then starts the knobs.
+4. `DataBackend.prepare()` registers the facets on a worker thread, which runs git. Anything that needs a facet sooner waits for it, and so does our exit: a commit killed halfway leaves an `index.lock` behind.
+
+`diagnose_crash()` decides between the crash screen and the main menu. **It must run first in `main()`**, before anything stops or starts a service and changes the evidence. Three signals, because no single one is reliable:
 
 - `ActiveState` is the state now. `Restart=` has often already moved a crashed unit back to `activating`.
 - `Result` is how the last run ended. It survives a stop, and is reset by a successful start.
@@ -45,7 +52,7 @@ Our unit has `Conflicts=mod-ala-pi-stomp.service mod-ui.service`, so starting re
 `_resume_main_app()` has an order that matters:
 
 1. Release the panel's GPIO lines, so `lcd-splash` can claim them while the stack starts.
-2. Clear failed states and queue the services with `--no-block`. They conflict with us, so waiting for them would deadlock.
+2. Clear failed states and queue the services with `--no-block`. They conflict with us, so waiting for them would deadlock. The conflicting ones go last, because queueing one stops us.
 3. Leave the main loop. Our exit lets the queued services start.
 
 ## Loop and threads

@@ -2,12 +2,21 @@
 from __future__ import annotations
 
 import logging
-
-import yaml
+from functools import cache
+from pathlib import Path
+from typing import Any
 
 from pistomp_recovery.device import DEVICE, DevicePaths
 
 logger = logging.getLogger(__name__)
+
+
+@cache
+def _config(path: Path) -> Any:
+    import yaml
+
+    with open(path) as f:
+        return yaml.safe_load(f)
 
 
 def is_v2(paths: DevicePaths = DEVICE) -> bool:
@@ -18,8 +27,7 @@ def is_v2(paths: DevicePaths = DEVICE) -> bool:
     orientation/reset) and input (nav-switch wiring) backends.
     """
     try:
-        with open(paths.config_dir / "default_config.yml") as f:
-            cfg = yaml.safe_load(f)
+        cfg = _config(paths.config_dir / "default_config.yml")
         version = float(cfg.get("hardware", {}).get("version", 3.0))
         return version < 3.0
     except Exception:
@@ -29,8 +37,7 @@ def is_v2(paths: DevicePaths = DEVICE) -> bool:
 def tweak_adc_channels(paths: DevicePaths = DEVICE) -> list[int]:
     """ADC channels for Core's Tweak knob(s), read from the live default_config.yml."""
     try:
-        with open(paths.config_dir / "default_config.yml") as f:
-            cfg = yaml.safe_load(f)
+        cfg = _config(paths.config_dir / "default_config.yml")
         controllers = cfg.get("hardware", {}).get("analog_controllers") or []
         channels: list[int] = []
         for controller in controllers:

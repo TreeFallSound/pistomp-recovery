@@ -360,6 +360,7 @@ def harness(
     # The device's repos already hold a known-good stamp and factory baseline.
     from pistomp_recovery.facet import all_facets
 
+    backends.data.prepare()
     facets = all_facets()
     facets["config"].stamp()
     facets["boot"].stamp()

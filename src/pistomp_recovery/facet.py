@@ -93,9 +93,10 @@ def register_default_facets(
 
     p = paths or DEVICE
     register_facet("config", make_config_facet(p))
-    boot = make_boot_facet(p)
-    boot.migrate_factory_baseline()
-    register_facet("boot", boot)
     register_facet("pedalboards", make_pedalboard_facet(p))
     register_facet("plugins", make_plugin_facet(p))
     register_facet("packages", make_package_facet(manager, None, p))
+    # Last, so that a failed migration does not cost the others.
+    boot = make_boot_facet(p)
+    boot.migrate_factory_baseline()
+    register_facet("boot", boot)

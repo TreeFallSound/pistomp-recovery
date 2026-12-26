@@ -48,7 +48,6 @@ class MenuScreen(Screen):
         self._scroll: int = 0
         self._status_text: str = ""
         self._progress_title: str = ""
-        self._progress_done: bool = False
         self._mode: str = mode
         self._domain: str = domain
         self._reload_callback: Callable[[], None] | None = reload_callback
@@ -117,15 +116,25 @@ class MenuScreen(Screen):
     def set_progress(
         self, title: str, progress: float, status: str, done: bool = False
     ) -> None:
+        """Show a running step, or once ``done``, its result in a popup."""
+        if done:
+            text = f"{title}\n{status}" if status else title
+            self._status_text = ""
+            self._confirm_dialog = ConfirmDialog(text, self._dismiss_result, None)
+            self._state = "CONFIRM"
+            return
         self._state = "PROGRESS"
         self._progress_title = title
         self._progress_bar.set_progress(progress)
         self._status_text = status
-        self._progress_done = done
+
+    def _dismiss_result(self) -> None:
+        self._confirm_dialog = None
+        self.reload()
+        self.clear_progress()
 
     def clear_progress(self) -> None:
         self._state = "LIST"
-        self._progress_done = False
         self._status_text = ""
         self._build_nav()
 
@@ -185,9 +194,6 @@ class MenuScreen(Screen):
         if self._state == "TAIL":
             return self._handle_tail_event(event)
         if self._state == "PROGRESS":
-            if self._progress_done and event == InputEvent.CLICK:
-                self.reload()
-                self.clear_progress()
             return [Box(0, 0, COLS, ROWS)]
         if self._state == "CONFIRM":
             if self._confirm_dialog is not None:

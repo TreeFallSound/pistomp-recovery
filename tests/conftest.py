@@ -258,6 +258,17 @@ class DeviceFixture:
     def fail(self, step: str, error: str) -> None:
         self.write(f"/opt/pistomp/fixture-state/fail-{step}", error)
 
+    def plan(self, *lines: str) -> None:
+        """What apt's dry run says an install would do, such as ``Remv old [1.0]``."""
+        self.write("/opt/pistomp/fixture-state/plan", "\n".join(lines) + "\n")
+
+    def lock_packages(self) -> None:
+        """Have another package tool hold dpkg's lock, until ``unlock_packages()``."""
+        self.write("/opt/pistomp/fixture-state/dpkg-locked", "")
+
+    def unlock_packages(self) -> None:
+        self._apt_state("dpkg-locked").unlink()
+
     def make_initialised_pedalboards(self) -> None:
         """Turn the captured pedalboards dir into a factory/device git repo."""
         from pistomp_recovery import git_util
@@ -337,23 +348,29 @@ class AppHarness:
         if waited:
             self._flush()
 
-    def _wait_menu(self, ready: Callable[[MS], bool], what: str, timeout: float) -> None:
+    def _wait_menu(
+        self, ready: Callable[[MS], bool], what: str, timeout: float, state: str = "PROGRESS"
+    ) -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             menu = self._menu()
-            if menu is not None and menu._state == "PROGRESS" and ready(menu):
+            if menu is not None and menu._state == state and ready(menu):
                 self.redraw()
                 return
             time.sleep(0.01)
         raise RuntimeError(f"Progress never showed: {what}")
 
-    def wait_progress(self, title: str, *, done: bool = False, timeout: float = 10.0) -> None:
-        """Wait until the progress screen shows ``title``, then draw it.
+    def wait_progress(self, title: str, timeout: float = 10.0) -> None:
+        """Wait until the progress screen shows ``title``, then draw it."""
+        self._wait_menu(lambda m: m._progress_title == title, title, timeout)
 
-        ``done`` waits for the final screen, where a step before it has the same title.
-        """
+    def wait_result(self, title: str = "", timeout: float = 10.0) -> None:
+        """Wait until work ends in a popup starting with ``title``, then draw it."""
         self._wait_menu(
-            lambda m: m._progress_title == title and (m._progress_done or not done), title, timeout
+            lambda m: m._confirm_dialog is not None and m._confirm_dialog._title.startswith(title),
+            f"result {title}",
+            timeout,
+            state="CONFIRM",
         )
 
     def wait_status(self, status: str, timeout: float = 10.0) -> None:

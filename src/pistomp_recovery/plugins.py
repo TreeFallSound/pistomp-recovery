@@ -333,11 +333,11 @@ class PluginFacet:
                         name: str = member.name.split("/")[-1] or "..."
                         progress("Downloading", frac, name, False)
 
-            progress("Done", 1.0, "Click to continue.", True)
+            progress("Factory plugins restored.", 1.0, "", True)
             return True
         except Exception:
             logger.exception("Factory plugin reset failed")
-            progress("Failed", 0.0, "Click to continue.", True)
+            progress("Could not restore the factory plugins.", 0.0, "", True)
             return False
 
 

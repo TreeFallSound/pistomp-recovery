@@ -856,12 +856,7 @@ class RecoveryAppCore:
             if info.failed_service:
                 self._push_restart_result(label, service_names, restart_fn, info)
             else:
-                menu.set_progress(
-                    f"{label} running",
-                    1.0,
-                    f"{label} restarted OK. Click to continue.",
-                    done=True,
-                )
+                menu.set_progress(f"{label} restarted OK.", 1.0, "", done=True)
             self._mark_dirty(None)
 
         threading.Thread(target=_run, daemon=True).start()

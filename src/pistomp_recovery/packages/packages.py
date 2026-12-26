@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
+from pistomp_recovery.constants import PISTOMP_APT_ORIGIN
 from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.facet import RollbackTarget
 from pistomp_recovery.items import Action, Item
@@ -22,13 +23,20 @@ class PackageFacet:
     def __init__(
         self,
         manager: PackageManager,
-        packages: tuple[str, ...],
+        packages: tuple[str, ...] | None = None,
         paths: DevicePaths = DEVICE,
     ) -> None:
         self._manager = manager
-        self._packages = packages
+        self._fixed_packages = packages
         self._stamp_file: Path = paths.packages_stamp_file
         self._factory_file: Path = paths.factory_packages_file
+
+    @property
+    def _packages(self) -> tuple[str, ...]:
+        # Read each time: a refresh or a channel switch changes what the repo offers.
+        if self._fixed_packages is not None:
+            return self._fixed_packages
+        return self._manager.discover_packages(PISTOMP_APT_ORIGIN)
 
     def init(self) -> None:
         self._stamp_file.parent.mkdir(parents=True, exist_ok=True)
@@ -171,15 +179,11 @@ def make_package_facet(
     packages: tuple[str, ...] | None = None,
     paths: DevicePaths = DEVICE,
 ) -> PackageFacet:
-    """Return a PackageFacet, auto-detecting the distro if manager is not given."""
-    if manager is None:
-        manager = detect_package_manager(paths)
-    if packages is None:
-        from pistomp_recovery.constants import PISTOMP_APT_ORIGIN
+    """Return a PackageFacet, auto-detecting the distro if manager is not given.
 
-        packages = manager.discover_packages(PISTOMP_APT_ORIGIN)
-
-    return PackageFacet(manager, packages, paths)
+    Without ``packages`` it tracks whatever the pistomp repo offers.
+    """
+    return PackageFacet(manager or detect_package_manager(paths), packages, paths)
 
 
 # Public re-exports used by backends and entry points.

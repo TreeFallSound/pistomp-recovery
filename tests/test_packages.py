@@ -23,9 +23,10 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from pistomp_recovery.device import DevicePaths
 from pistomp_recovery.items import Item
 from pistomp_recovery.packages.manager import _AVAILABLE_LINE, _UPGRADABLE_LINE, AptManager
-from pistomp_recovery.packages.packages import PackageFacet
+from pistomp_recovery.packages.packages import PackageFacet, make_package_facet
 
 
 class _FakeManager:
@@ -180,6 +181,26 @@ def test_remote_updates_labels_new_package_without_old_version() -> None:
     assert items[1].right == "↑1.0.0~pre1"
     # Two updates → "Update All" row appended.
     assert items[2].name == "all"
+
+
+def test_a_package_published_after_startup_is_listed(tmp_path: Path, monkeypatch: Any) -> None:
+    paths = DevicePaths(tmp_path)
+    paths.apt_lists_dir.mkdir(parents=True)
+    (paths.apt_lists_dir / "repo_dists_trixie_Release").write_text("Origin: pistomp\n")
+    index = paths.apt_lists_dir / "repo_dists_trixie_main_binary-arm64_Packages"
+    index.write_text("Package: mod-ui\nVersion: 3.1-1\n")
+
+    def offer_every_name(_: AptManager, names: tuple[str, ...]) -> list[tuple[str, str, str]]:
+        return [(name, "not-installed", "1.0-1") for name in names]
+
+    monkeypatch.setattr(AptManager, "check_updates", offer_every_name)
+    facet = make_package_facet(AptManager(paths), None, paths)
+    assert [i.name for i in facet.remote_updates()] == ["mod-ui"]
+
+    index.write_text(
+        "Package: helm-pistomp\nVersion: 1.0.0-1\n\nPackage: mod-ui\nVersion: 3.1-1\n"
+    )
+    assert [i.name for i in facet.remote_updates()] == ["helm-pistomp", "mod-ui", "all"]
 
 
 def test_update_item_helper_drops_not_installed_label() -> None:

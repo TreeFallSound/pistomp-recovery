@@ -19,7 +19,11 @@ Download, install, then restart the services that `PACKAGE_SERVICES` lists for t
 
 If the download fails, `install_packages()` runs a full `apt-get update` and tries once more. The refresh above never fetches the Debian indexes, and recovery before 0.1.0-38 deleted them, so without this a package with a new Debian dependency can never install.
 
-If apt reports that the install failed, `install_from_cache()` runs `dpkg -i` on the last matching `.deb` by file name in apt's cache. **It usually retries the new version instead of restoring the old one**, because the update was just downloaded there and the image ships with the cache empty. There is no health check after an update.
+**If the install fails, the old versions come back.** `versions_before()` asks apt which packages the install will touch and notes their versions. `restore()` then reinstalls exactly those from the `.deb`s already on the pedal, in `/opt/pistomp/factory-debs` or apt's cache, so it works offline. It removes a new package that never finished installing, because that would fail every later apt run. A package that was already half-installed before the update is not new, and is never removed. A version with no saved copy can't be restored, and the screen says so. That mostly means a package someone installed by hand from a file.
+
+Restoring uses `dpkg -i`, not apt. apt refuses to work while dependencies are unmet, which is how a failed install leaves them. `dpkg-repack` is not an option: it needs up to 260 MB for `pi-stomp`, and the image has no Debian index to install it from.
+
+There is no health check after an update: one that installs cleanly and then crashes is not undone.
 
 `install_version()` serves rollbacks. It tries `/opt/pistomp/factory-debs`, then apt's cache, then the repo, which no longer has most old versions.
 
@@ -36,5 +40,17 @@ A pedal's channel is the set of files in `/etc/apt/sources.list.d/`. Each suite 
 The extra files copy the address and options from `pistomp.list`, so a pedal pointed at a fork stays on it.
 
 apt never downgrades by itself. Switching therefore runs a full `apt-get update`, then `plan_revert()` picks each installed package that is newer than everything the channel offers, and `install_exact()` installs the channel's versions in one transaction. `--no-remove` makes apt fail rather than remove something to get there. A package the channel doesn't have at all is left installed.
+
+Files copied over a package keep its version, so `plan_revert()` also takes the packages that fail verification and reinstalls them. Moving to a less stable channel skips that check and leaves edits alone.
+
+## Modified packages
+
+`verify_packages()` runs `dpkg --verify` on each package. **It exits 0 even when files differ**, so we read its output. `_EXPECTED_DRIFT` lists the paths that differ on every healthy pedal; extend it when a `postinst` or the image build starts changing packaged files. Conffiles are skipped, because a reinstall keeps the user's version.
+
+The check hashes every packaged file, which is too slow for startup on a Pi 3. It runs when the player opens **Reset Packages**, and on a channel switch. `reinstall_package()` puts back the installed version, or the channel's own if that one is gone. A git-expanded `pi-stomp` is never reinstalled for being modified, but a channel switch still downgrades it.
+
+Files that no package owns stay on disk after a reinstall.
+
+## Versions
 
 `packages/debversion.py` compares versions as dpkg does, in Python, so that the tests run off a pedal.

@@ -12,7 +12,7 @@
 
 
 
- Click to continue.
+ 3 reverted. Click to continue.
 
 @7 2-37=progress_fg/progress_bg
-@14 1-18=text_dim/bg
+@14 1-30=text_dim/bg

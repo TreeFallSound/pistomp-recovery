@@ -121,19 +121,124 @@ class TestMainMenu:
         harness.inject()
         assert "Audio: Steinberg UR22C" in harness.nav_labels()
 
-    def test_main_menu_flags_unverified_packages(
+    def test_reset_packages_sits_between_audio_and_checkpoint(self, harness: AppHarness) -> None:
+        labels = harness.nav_labels()
+        at = labels.index("Reset Packages")
+        assert labels[at - 1].startswith("Audio:")
+        assert labels[at + 1] == "Reset to Checkpoint"
+
+    def test_opening_recovery_does_not_verify_packages(
         self, harness: AppHarness, device: DeviceFixture
     ) -> None:
-        (device.path("/opt/pistomp/verify-dirty")).write_text("")
+        log = device.path("/opt/pistomp/dpkg.log")
+        device.path("/opt/pistomp/fixture-bin/dpkg").write_text(f'#!/bin/sh\necho x >> "{log}"\n')
         harness.app._screen_stack.clear()
         harness.app._show_main_menu()
+        time.sleep(0.5)
+        assert not log.exists()
+        harness.select("Reset Packages")
+        _wait_for_reset_check(harness)
+        assert log.exists()
+
+
+def _wait_for_reset_check(harness: AppHarness) -> None:
+    """Wait until the check's popup gives way to the list or an OK button."""
+    deadline = time.monotonic() + 6.0
+    while time.monotonic() < deadline:
+        menu = harness._menu()
+        assert menu is not None
+        dialog = menu._confirm_dialog
+        if menu._title == "Reset Packages" or (dialog and dialog._on_confirm):
+            harness.redraw()
+            return
+        time.sleep(0.02)
+    raise TimeoutError("package check did not finish")
+
+
+class TestResetPackagesMenu:
+    def _open(self, harness: AppHarness, device: DeviceFixture, *packages: str) -> None:
+        for name in packages:
+            device.modify_file(name, f"/opt/pistomp/{name}/changed.py")
+        device.set_installed({"pi-stomp": "3.4.1-0"})
+        harness.select("Reset Packages")
+        _wait_for_reset_check(harness)
+
+    @staticmethod
+    def _apt_get(device: DeviceFixture, on_install: str) -> None:
+        script = device.path("/opt/pistomp/fixture-bin/apt-get")
+        script.write_text(
+            f'#!/bin/sh\ncd "$(dirname "$0")/../fixture-state"\n'
+            f'case "$*" in *install*pi-stomp=3.4.1-0*) {on_install} ;; esac\n'
+        )
+
+    @staticmethod
+    def _confirm_and_wait(harness: AppHarness) -> None:
+        harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
         deadline = time.monotonic() + 6.0
         while time.monotonic() < deadline:
-            harness._flush()
-            if any("unverified" in label for label in harness.nav_labels()):
+            menu = harness._menu()
+            if menu is not None and menu._state == "PROGRESS" and menu._progress_done:
                 break
             time.sleep(0.02)
-        assert any("unverified" in label for label in harness.nav_labels())
+        harness.redraw()
+
+    def test_reset_the_only_package_returns_to_main_menu(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        self._open(harness, device, "pi-stomp")
+        self._apt_get(device, "rm pi-stomp.verify")
+        harness.select("pi-stomp")
+        snapshot("confirm")
+        self._confirm_and_wait(harness)
+        snapshot("done")
+        harness.inject(InputEvent.CLICK)
+        assert "Reset to Checkpoint" in harness.nav_labels()
+
+    def test_popup_ignores_input_while_checking(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        hold = device.write("/opt/pistomp/fixture-state/verify.hold", "")
+        harness.select("Reset Packages")
+        harness.inject(InputEvent.CLICK, InputEvent.RIGHT, InputEvent.CLICK)
+        harness.redraw()
+        snapshot("checking")
+        hold.unlink()
+        _wait_for_reset_check(harness)
+        snapshot("nothing")
+        harness.inject(InputEvent.CLICK)
+        assert "Reset to Checkpoint" in harness.nav_labels()
+        menu = harness._menu()
+        assert menu is not None and menu._state == "LIST"
+
+    def test_reset_one_of_two_keeps_the_other_listed(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        self._open(harness, device, "pi-stomp", "mod-ui")
+        snapshot("list")
+        self._apt_get(device, "rm pi-stomp.verify")
+        harness.select("pi-stomp")
+        self._confirm_and_wait(harness)
+        harness.inject(InputEvent.CLICK)
+        assert harness.nav_labels() == [ICON_BACK, "mod-ui"]
+
+    def test_failed_reset_keeps_the_package_listed(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        self._open(harness, device, "pi-stomp")
+        self._apt_get(device, "exit 100")
+        harness.select("pi-stomp")
+        self._confirm_and_wait(harness)
+        snapshot("failed")
+        harness.inject(InputEvent.CLICK)
+        assert harness.nav_labels() == [ICON_BACK, "pi-stomp"]
+
+    def test_git_expanded_pi_stomp_cannot_be_reset(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        device.write("/opt/pistomp/pi-stomp/.git/EXPANDED", "")
+        self._open(harness, device, "pi-stomp")
+        harness.select("pi-stomp")
+        snapshot("blocked")
 
 
 class TestAudioCardMenu:
@@ -196,6 +301,37 @@ class TestAudioCardMenu:
 
 
 class TestChannelMenu:
+    # The captured device follows Unstable. These are the versions Stable offers.
+    _STABLE = {
+        "jack2-pistomp": "1.9.22-9",
+        "pi-stomp": "3.4.1-0",
+        "pistomp-audio": "1.1.0-4",
+        "pistomp-recovery": "0.1.0-40",
+    }
+
+    @staticmethod
+    def _confirm_and_wait(harness: AppHarness) -> None:
+        harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            harness._flush()
+            menu = harness._menu()
+            if menu is not None and menu._state == "PROGRESS" and menu._progress_done:
+                break
+            time.sleep(0.02)
+        harness.redraw()
+
+    def _follow_stable_with_deployed_pi_stomp(
+        self, harness: AppHarness, device: DeviceFixture
+    ) -> None:
+        for suite in ("testing", "unstable"):
+            (device.paths.apt_sources_dir / f"pistomp-{suite}.list").unlink()
+        device.set_installed(self._STABLE)
+        device.modify_file("pi-stomp", "/opt/pistomp/pi-stomp/modalapistomp.py")
+        harness.app._screen_stack.clear()
+        harness.app._show_main_menu()
+        harness.inject()
+
     def test_channel_submenu_marks_current(
         self, harness: AppHarness, snapshot: Callable[..., None]
     ) -> None:
@@ -209,18 +345,12 @@ class TestChannelMenu:
     def test_leaving_a_channel_warns_and_switches(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
+        # Reverting recovery itself would end the process instead of this screen.
+        device.set_installed({"pistomp-recovery": self._STABLE["pistomp-recovery"]})
         harness.select("Channel: Unstable")
         harness.select("Stable")
         snapshot("confirm")
-        harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
-        deadline = time.monotonic() + 4.0
-        while time.monotonic() < deadline:
-            harness._flush()
-            menu = harness._menu()
-            if menu is not None and menu._state == "PROGRESS" and menu._progress_done:
-                break
-            time.sleep(0.02)
-        harness._flush()
+        self._confirm_and_wait(harness)
         snapshot("done")
         assert not (device.paths.apt_sources_dir / "pistomp-testing.list").exists()
         assert not (device.paths.apt_sources_dir / "pistomp-unstable.list").exists()
@@ -228,6 +358,26 @@ class TestChannelMenu:
         menu = harness._menu()
         assert menu is not None
         assert [row.right for row in menu._rows] == ["current", "", ""]
+
+    def test_resync_reverts_a_deployed_package(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        self._follow_stable_with_deployed_pi_stomp(harness, device)
+        harness.select("Channel: Stable")
+        harness.select("Stable")
+        snapshot("confirm")
+        self._confirm_and_wait(harness)
+        snapshot("done")
+
+    def test_resync_keeps_a_git_expanded_pi_stomp(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
+    ) -> None:
+        device.write("/opt/pistomp/pi-stomp/.git/EXPANDED", "")
+        self._follow_stable_with_deployed_pi_stomp(harness, device)
+        harness.select("Channel: Stable")
+        harness.select("Stable")
+        self._confirm_and_wait(harness)
+        snapshot("done")
 
 
 def test_channel_confirm_text() -> None:
@@ -237,10 +387,10 @@ def test_channel_confirm_text() -> None:
     )
     assert confirm("testing", "unstable").startswith("Switch to Unstable?\nUntested")
     assert confirm("unstable", "testing") == (
-        "Switch to Testing?\nPackages newer than Testing will be reverted."
+        "Switch to Testing?\nNewer or modified packages will be reverted."
     )
     assert confirm("stable", "stable") == (
-        "Re-sync with Stable?\nPackages newer than Stable will be reverted."
+        "Re-sync with Stable?\nNewer or modified packages will be reverted."
     )
 
 

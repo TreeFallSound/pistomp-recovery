@@ -189,6 +189,18 @@ class DeviceFixture:
         (state_dir / f"{unit}.state").write_text(state + "\n")
         (state_dir / f"{unit}.Result").write_text(result + "\n")
 
+    def set_installed(self, versions: dict[str, str]) -> None:
+        """Change the installed version of packages in the captured dpkg state."""
+        status = self.path("/apt/dpkg-query.txt")
+        rows = [line.split("\t") for line in status.read_text().splitlines()]
+        status.write_text(
+            "".join("\t".join([n, st, versions.get(n, ver)]) + "\n" for n, st, ver in rows)
+        )
+
+    def modify_file(self, package: str, path: str) -> None:
+        """Make dpkg --verify report ``path`` of ``package`` as changed."""
+        self.write(f"/opt/pistomp/fixture-state/{package}.verify", f"??5??????   {path}\n")
+
     def set_journal(self, unit: str, lines: list[str]) -> None:
         journal = self.path("/opt/pistomp/fixture-apt/journal")
         journal.mkdir(parents=True, exist_ok=True)

@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -33,6 +34,7 @@ logger = logging.getLogger(__name__)
 _UPGRADABLE_LINE = re.compile(r"^([^/\s]+)/\S+\s+(\S+)\s+\S+\s+\[upgradable from:\s+([^\]]+)\]")
 # `apt-get install -s`: "Inst foo [1.0-1] (2.0-1 ...)", "Inst new (1.0-1 ...)", "Remv old [1.0-1]".
 _PLANNED_LINE = re.compile(r"^(?:Inst|Remv) (\S+)")
+_REMOVED_LINE = re.compile(r"^Remv (\S+)")
 _AVAILABLE_LINE = re.compile(r"^([^/\s]+)/(\S+)\s+(\S+)\s+(\S+)(?:\s+\[[^\]]*\])?$")
 
 
@@ -75,6 +77,30 @@ def _pistomp_scope(
         ]
     finally:
         shutil.rmtree(parts_dir, ignore_errors=True)
+
+
+# How long to wait for another package tool, and how often to look.
+_LOCK_WAIT_S: float = 120.0
+_LOCK_POLL_S: float = 2.0
+
+_NONINTERACTIVE = ["sudo", "env", "DEBIAN_FRONTEND=noninteractive", "LC_ALL=C"]
+# Nobody can answer dpkg's question about an edited config file: keep the edit.
+_KEEP_EDITS = ["--force-confdef", "--force-confold"]
+
+
+def _apt_install(*args: str) -> list[str]:
+    """An ``apt-get install`` that never asks a question or removes a package."""
+    return [
+        *_NONINTERACTIVE,
+        "apt-get",
+        "install",
+        "-y",
+        "--no-remove",
+        "-o",
+        "DPkg::Lock::Timeout=60",
+        *(arg for force in _KEEP_EDITS for arg in ("-o", f"Dpkg::Options::={force}")),
+        *args,
+    ]
 
 
 def _stream(
@@ -197,12 +223,26 @@ class PackageManager(Protocol):
         """
         ...
 
+    def prepare(self, on_busy: Callable[[], None]) -> bool:
+        """Finish any interrupted install, first waiting for other package tools.
+
+        Calls ``on_busy`` while it waits. Returns False if they never finished.
+        """
+        ...
+
+    def would_remove(self, names: list[str]) -> tuple[str, ...]:
+        """The installed packages that installing ``names`` would remove."""
+        ...
+
     def download(self, names: list[str]) -> bool:
         """Pre-download packages without installing. Returns True on success."""
         ...
 
     def install(self, names: list[str]) -> bool:
-        """Install packages from the remote repo. Returns True on success."""
+        """Install packages from the remote repo. Returns True on success.
+
+        Fails rather than remove a package, and keeps edited config files.
+        """
         ...
 
     def versions_before(self, names: list[str]) -> dict[str, str]:
@@ -339,6 +379,12 @@ class PacmanManager:
                 if avail and name not in {u[0] for u in updates}:
                     updates.append((name, "not-installed", avail))
         return updates
+
+    def prepare(self, on_busy: Callable[[], None]) -> bool:
+        return True
+
+    def would_remove(self, names: list[str]) -> tuple[str, ...]:
+        return ()
 
     def download(self, names: list[str]) -> bool:
         result: subprocess.CompletedProcess[str] = subprocess.run(
@@ -537,25 +583,13 @@ class AptManager:
         """Install each package at exactly the given version, downgrading or
         reinstalling as needed, in one transaction so their dependencies on
         each other hold.
-        ``--no-remove`` makes apt fail rather than remove anything to get there.
         """
         return _stream(
-            [
-                "sudo",
-                "env",
-                "DEBIAN_FRONTEND=noninteractive",
-                "apt-get",
-                "install",
-                "-y",
+            _apt_install(
                 "--reinstall",
                 "--allow-downgrades",
-                "--no-remove",
-                "-o",
-                "Dpkg::Options::=--force-confdef",
-                "-o",
-                "Dpkg::Options::=--force-confold",
                 *(f"{name}={version}" for name, version in sorted(versions.items())),
-            ],
+            ),
             line_callback,
         )
 
@@ -592,9 +626,46 @@ class AptManager:
                 updates.append((m.group(1), "not-installed", m.group(3)))
         return updates
 
+    def prepare(self, on_busy: Callable[[], None]) -> bool:
+        # apt refuses to run at all until dpkg has finished an interrupted install.
+        cmd = [*_NONINTERACTIVE, "dpkg", *_KEEP_EDITS, "--configure", "-a"]
+        deadline = time.monotonic() + _LOCK_WAIT_S
+        while True:
+            result: subprocess.CompletedProcess[str] = subprocess.run(
+                cmd, capture_output=True, text=True, check=False
+            )
+            if "lock was locked by" not in result.stderr:
+                if result.returncode != 0:
+                    logger.error("dpkg --configure -a failed: %s", result.stderr.strip())
+                break
+            if time.monotonic() >= deadline:
+                logger.error("gave up waiting: %s", result.stderr.strip())
+                return False
+            on_busy()
+            time.sleep(_LOCK_POLL_S)
+        # Power lost while unpacking can leave a package half-copied or missing a
+        # dependency. apt repairs that only when asked for no package by name.
+        if self._half_installed():
+            self._run_logged(_apt_install("--fix-broken"))
+        return True
+
+    def would_remove(self, names: list[str]) -> tuple[str, ...]:
+        return tuple(m[1] for m in map(_REMOVED_LINE.match, self._simulate(names)) if m)
+
+    def _simulate(self, names: list[str]) -> list[str]:
+        """apt's plan for installing ``names``, removals included."""
+        result: subprocess.CompletedProcess[str] = subprocess.run(
+            ["apt-get", "install", "-s", *names],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "LANG": "C", "LC_ALL": "C"},
+        )
+        return result.stdout.splitlines()
+
     def download(self, names: list[str]) -> bool:
         result: subprocess.CompletedProcess[str] = subprocess.run(
-            ["sudo", "apt-get", "install", "--download-only", "-y", *names],
+            _apt_install("--reinstall", "--download-only", *names),
             capture_output=True,
             text=True,
         )
@@ -605,7 +676,8 @@ class AptManager:
 
     def install(self, names: list[str]) -> bool:
         result: subprocess.CompletedProcess[str] = subprocess.run(
-            ["sudo", "apt-get", "install", "-y", *names],
+            # A new package cut off mid-copy already counts as this version to apt.
+            _apt_install("--reinstall", *names),
             capture_output=True,
             text=True,
         )
@@ -615,15 +687,8 @@ class AptManager:
         return True
 
     def versions_before(self, names: list[str]) -> dict[str, str]:
-        # Simulated, because installing one package can upgrade or remove others.
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-            ["apt-get", "install", "-s", *names],
-            capture_output=True,
-            text=True,
-            check=False,
-            env={**os.environ, "LANG": "C", "LC_ALL": "C"},
-        )
-        planned = {m[1] for m in map(_PLANNED_LINE.match, result.stdout.splitlines()) if m}
+        # Simulated, because installing one package can upgrade others.
+        planned = {m[1] for m in map(_PLANNED_LINE.match, self._simulate(names)) if m}
         before = self.list_installed(tuple(sorted({*names, *planned})))
         # Already broken is not new: restore() removes new packages that fail.
         before.update(dict.fromkeys(self._half_installed(tuple(before)), "half-installed"))
@@ -640,9 +705,9 @@ class AptManager:
                 logger.error("no saved .deb of %s %s to restore", name, version)
         # dpkg, because apt also retries every half-installed package and gives up
         # when dependencies are unmet, which is the state a failed install leaves.
-        dpkg = ["sudo", "env", "DEBIAN_FRONTEND=noninteractive", "dpkg"]
+        dpkg = [*_NONINTERACTIVE, "dpkg"]
         if debs:
-            self._run_logged([*dpkg, "--force-confdef", "--force-confold", "-i", *debs])
+            self._run_logged([*dpkg, *_KEEP_EDITS, "-i", *debs])
 
         # A new package that never configured would fail every later apt run.
         broken = [n for n in self._half_installed(names) if before[n] == "not-installed"]
@@ -653,8 +718,8 @@ class AptManager:
         failed.update(self._half_installed(names))
         return tuple(sorted(failed))
 
-    def _half_installed(self, names: tuple[str, ...]) -> list[str]:
-        """The packages in ``names`` that dpkg unpacked but could not configure."""
+    def _half_installed(self, names: tuple[str, ...] | None = None) -> list[str]:
+        """The packages, of ``names`` or of all, that dpkg started but did not finish."""
         result: subprocess.CompletedProcess[str] = subprocess.run(
             ["dpkg-query", "-W", "-f=${Package}\t${db:Status-Abbrev}\t${Version}\n"],
             capture_output=True,
@@ -663,7 +728,11 @@ class AptManager:
         )
         rows = [line.split("\t") for line in result.stdout.splitlines()]
         # Second letter of the status: n = not installed, c = only conffiles left, i = installed.
-        return [row[0] for row in rows if row[0] in names and row[1][1] not in "nci"]
+        return [
+            row[0]
+            for row in rows
+            if (names is None or row[0] in names) and row[1][1] not in "nci"
+        ]
 
     def _saved_debs(self, name: str, version: str) -> list[Path]:
         """Copies of exactly this version already on the device.
@@ -690,7 +759,7 @@ class AptManager:
         # Saved copies first: the repo keeps only the latest version.
         for deb in self._saved_debs(name, version):
             res: subprocess.CompletedProcess[str] = subprocess.run(
-                ["sudo", "dpkg", "-i", str(deb)],
+                [*_NONINTERACTIVE, "dpkg", *_KEEP_EDITS, "-i", str(deb)],
                 capture_output=True,
                 text=True,
             )
@@ -699,14 +768,7 @@ class AptManager:
             logger.warning("dpkg install of %s failed: %s", deb, res.stderr)
 
         result: subprocess.CompletedProcess[str] = subprocess.run(
-            [
-                "sudo",
-                "apt-get",
-                "install",
-                "-y",
-                "--allow-downgrades",
-                f"{name}={version}",
-            ],
+            _apt_install("--allow-downgrades", f"{name}={version}"),
             capture_output=True,
             text=True,
         )

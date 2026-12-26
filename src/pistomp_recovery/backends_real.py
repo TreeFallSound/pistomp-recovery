@@ -430,6 +430,8 @@ class RealDataBackend(DataBackend):
             if not self.has_internet():
                 progress("No internet", 0.0, "Channel unchanged.", True)
                 return
+            if not self._prepare(progress):
+                return
             changes = channel.source_changes(sources_dir, target)
             if changes is None:
                 progress("Failed", 0.0, "Could not read pistomp.list.", True)
@@ -483,11 +485,11 @@ class RealDataBackend(DataBackend):
                     return
                 if _restart_services(list(plan.reinstall), progress):
                     return
-                progress(f"On {label}", 1.0, f"{n} reverted. Click to continue.", True)
+                progress(f"On {label}", 1.0, f"{n} reverted.", True)
             elif kept_git:
                 progress(f"On {label}", 1.0, "pi-stomp kept: using git.", True)
             else:
-                progress(f"On {label}", 1.0, "Click to continue.", True)
+                progress(f"On {label}", 1.0, "", True)
 
         threading.Thread(target=_run, daemon=True).start()
         return True
@@ -498,15 +500,17 @@ class RealDataBackend(DataBackend):
             return False
 
         def _run() -> None:
-            title = f"Resetting {name}"
+            title = f"Reinstalling {name}"
             progress(title, 0.0, "", False)
             if not self.has_internet():
                 progress("No internet", 0.0, f"{name} unchanged.", True)
                 return
+            if not self._prepare(progress):
+                return
             # The repo keeps only the newest version, so a stale index may name
             # one that is gone.
             if not manager.sync_all_streaming(_apt_status(progress, title, 0.1)):
-                progress("Reset failed", 0.1, "Could not update package lists.", True)
+                progress("Reinstall failed", 0.1, "Could not update package lists.", True)
                 return
             plan = channel.plan_revert(
                 manager.list_installed((name,)),
@@ -514,15 +518,15 @@ class RealDataBackend(DataBackend):
                 {name},
             )
             if not plan.reinstall:
-                progress("Reset failed", 0.1, "Not offered on this channel.", True)
+                progress("Reinstall failed", 0.1, "Not offered on this channel.", True)
                 return
             if not manager.install_exact(plan.reinstall, _apt_status(progress, title, 0.5)):
-                progress("Reset failed", 0.5, "Click to continue.", True)
+                progress("Reinstall failed", 0.5, "", True)
                 return
             self._update_items = None
             if _restart_services([name], progress):
                 return
-            progress(f"{name} reset", 1.0, "Click to continue.", True)
+            progress(f"Reinstalled {name}.", 1.0, "Its files are restored.", True)
 
         threading.Thread(target=_run, daemon=True).start()
         return True
@@ -560,15 +564,40 @@ class RealDataBackend(DataBackend):
             return f"{pkg} → {new_ver}" if new_ver else pkg
         return f"{len(packages)} packages"
 
+    def _prepare(self, progress: ProgressCallback) -> bool:
+        """Get the package system ready, or say why not and return False."""
+
+        def on_busy() -> None:
+            progress("Waiting", 0.0, "Another install is running.", False)
+
+        progress("Preparing", 0.0, "", False)
+        if self._manager.prepare(on_busy):
+            return True
+        progress("Try again later", 0.0, "Another install is still running.", True)
+        return False
+
     def _download(self, packages: list[str], label: str, progress: ProgressCallback) -> bool:
+        """Download ``packages``, or say why not and return False."""
+        progress("Downloading", 0.0, label, False)
         if self._manager.download(packages):
             return True
-        # Updates refreshes only our repo, so Debian's index can be missing (recovery
-        # before 0.1.0-38 deleted it) or name versions the mirrors have dropped.
-        progress("Updating package lists", 0.0, "This can take a minute.", False)
-        self._manager.sync_db()
-        progress("Downloading", 0.0, label, False)
-        return self._manager.download(packages)
+        removed = self._manager.would_remove(packages)
+        if not removed:
+            # Updates refreshes only our repo, so Debian's index can be missing (recovery
+            # before 0.1.0-38 deleted it) or name versions the mirrors have dropped.
+            progress("Updating package lists", 0.0, "This can take a minute.", False)
+            self._manager.sync_db()
+            progress("Downloading", 0.0, label, False)
+            if self._manager.download(packages):
+                return True
+            removed = self._manager.would_remove(packages)
+        if removed:
+            logger.error("not installing %s: it would remove %s", packages, removed)
+            what = removed[0] if len(removed) == 1 else f"{len(removed)} packages"
+            progress("Not installed", 0.0, f"It would remove {what}.", True)
+        else:
+            progress("Download failed", 0.0, "", True)
+        return False
 
     def install_packages(
         self,
@@ -580,9 +609,7 @@ class RealDataBackend(DataBackend):
 
         def _run() -> None:
             label = self._pkg_label(packages)
-            progress("Downloading", 0.0, label, False)
-            if not self._download(packages, label, progress):
-                progress("Download failed", 0.0, "Click to continue.", True)
+            if not self._prepare(progress) or not self._download(packages, label, progress):
                 result.append(False)
                 return
 
@@ -594,7 +621,7 @@ class RealDataBackend(DataBackend):
                 if len(failed) > 1:
                     status = f"Could not restore {len(failed)} packages."
                 elif failed:
-                    status = f"Could not restore {failed[0]}."[:_STATUS_COLS]
+                    status = f"Could not restore {failed[0]}."
                 else:
                     status = "Old versions restored."
                 progress("Install failed", 0.0, status, True)
@@ -605,7 +632,7 @@ class RealDataBackend(DataBackend):
                 return
 
             self._remove_from_update_cache(packages)
-            progress("Done", 1.0, "Click to continue.", True)
+            progress("Installed", 1.0, label, True)
             result.append(True)
 
         threading.Thread(target=_run, daemon=True).start()

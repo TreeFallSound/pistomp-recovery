@@ -8,6 +8,7 @@ from typing import Callable
 import pytest
 
 from pistomp_recovery.backends_real import RealDataBackend
+from pistomp_recovery.packages import manager
 from pistomp_recovery.ui.widgets.misc import InputEvent
 from tests.conftest import AppHarness, DeviceFixture
 
@@ -100,8 +101,8 @@ class TestInstall:
             harness.wait_progress(title)
             assert "mod-ui" in harness.text()
             device.release(step)
-        harness.wait_progress("Done", done=True)
-        assert harness.text().endswith("Click to continue.")
+        harness.wait_result("Installed")
+        assert harness.text() == "Installed mod-ui → 3.1-1 OK"
         snapshot("done")
         harness.inject(InputEvent.CLICK)
         assert not any(label.startswith("mod-ui") for label in harness.row_labels())
@@ -127,7 +128,7 @@ class TestInstall:
         device.fail("download", "E: You don't have enough free space.\n")
         _open_package(harness, "mod-ui")
         harness.select("Install")
-        harness.wait_progress("Download failed", done=True)
+        harness.wait_result("Download failed")
         harness.inject(InputEvent.CLICK)
         assert "mod-ui 3.0-16" in harness.row_labels()
 
@@ -135,7 +136,54 @@ class TestInstall:
         device.fail("install", "E: dpkg returned an error code (1)\n")
         _open_package(harness, "mod-ui")
         harness.select("Install")
-        harness.wait_progress("Install failed", done=True)
+        harness.wait_result("Install failed")
         assert "Old versions restored." in harness.text()
+        harness.inject(InputEvent.CLICK)
+        assert "mod-ui 3.0-16" in harness.row_labels()
+
+    def test_update_that_would_remove_a_package_is_refused(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Snapshot
+    ) -> None:
+        device.fail("download", "E: Packages need to be removed but remove is disabled.\n")
+        device.plan("Remv sfizz-pistomp [1.2.3-1]", "Inst mod-ui [3.0-16] (3.1-1 pistomp:trixie)")
+        _open_package(harness, "mod-ui")
+        harness.select("Install")
+        harness.wait_result("Not installed")
+        assert "It would remove sfizz-pistomp." in harness.text()
+        snapshot()
+        harness.inject(InputEvent.CLICK)
+        assert "mod-ui 3.0-16" in harness.row_labels()
+
+    def test_waits_for_another_install(
+        self,
+        harness: AppHarness,
+        device: DeviceFixture,
+        snapshot: Snapshot,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(manager, "_LOCK_POLL_S", 0.02)
+        device.lock_packages()
+        _open_package(harness, "mod-ui")
+        harness.select("Install")
+        harness.wait_progress("Waiting")
+        assert "Another install is running." in harness.text()
+        snapshot()
+        device.unlock_packages()
+        harness.wait_result("Installed")
+
+    def test_gives_up_on_another_install(
+        self,
+        harness: AppHarness,
+        device: DeviceFixture,
+        snapshot: Snapshot,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(manager, "_LOCK_WAIT_S", 0.0)
+        device.lock_packages()
+        _open_package(harness, "mod-ui")
+        harness.select("Install")
+        harness.wait_result("Try again later")
+        assert "Another install is still running." in harness.text()
+        snapshot()
         harness.inject(InputEvent.CLICK)
         assert "mod-ui 3.0-16" in harness.row_labels()

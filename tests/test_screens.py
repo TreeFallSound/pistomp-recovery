@@ -175,13 +175,7 @@ class TestResetPackagesMenu:
     @staticmethod
     def _confirm_and_wait(harness: AppHarness) -> None:
         harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
-        deadline = time.monotonic() + 6.0
-        while time.monotonic() < deadline:
-            menu = harness._menu()
-            if menu is not None and menu._state == "PROGRESS" and menu._progress_done:
-                break
-            time.sleep(0.02)
-        harness.redraw()
+        harness.wait_result()
 
     def test_reset_the_only_package_returns_to_main_menu(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
@@ -192,7 +186,7 @@ class TestResetPackagesMenu:
         assert harness.text() == "Reinstall pi-stomp? Changes to its files will be lost. No Yes"
         snapshot("confirm")
         self._confirm_and_wait(harness)
-        assert "pi-stomp reset" in harness.text()
+        assert harness.text() == "Reinstalled pi-stomp. Its files are restored. OK"
         snapshot("done")
         harness.inject(InputEvent.CLICK)
         assert "Reset to Checkpoint" in harness.nav_labels()
@@ -234,7 +228,7 @@ class TestResetPackagesMenu:
         self._apt_get(device, "exit 100")
         harness.select("pi-stomp")
         self._confirm_and_wait(harness)
-        assert "Reset failed" in harness.text()
+        assert "Reinstall failed" in harness.text()
         snapshot("failed")
         harness.inject(InputEvent.CLICK)
         assert harness.nav_labels() == [ICON_BACK, "pi-stomp"]
@@ -316,14 +310,7 @@ class TestChannelMenu:
     @staticmethod
     def _confirm_and_wait(harness: AppHarness) -> None:
         harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
-        deadline = time.monotonic() + 4.0
-        while time.monotonic() < deadline:
-            harness._flush()
-            menu = harness._menu()
-            if menu is not None and menu._state == "PROGRESS" and menu._progress_done:
-                break
-            time.sleep(0.02)
-        harness.redraw()
+        harness.wait_result()
 
     @staticmethod
     def _reopen_on_unstable(harness: AppHarness, device: DeviceFixture) -> None:
@@ -356,7 +343,7 @@ class TestChannelMenu:
         snapshot("confirm")
         self._confirm_and_wait(harness)
         assert "On Stable" in harness.text()
-        assert "2 reverted. Click to continue." in harness.text()
+        assert "2 reverted. OK" in harness.text()
         snapshot("done")
         assert not (device.paths.apt_sources_dir / "pistomp-testing.list").exists()
         assert not (device.paths.apt_sources_dir / "pistomp-unstable.list").exists()
@@ -376,7 +363,7 @@ class TestChannelMenu:
         )
         snapshot("confirm")
         self._confirm_and_wait(harness)
-        assert "1 reverted. Click to continue." in harness.text()
+        assert "1 reverted. OK" in harness.text()
         snapshot("done")
 
     def test_resync_keeps_a_git_expanded_pi_stomp(
@@ -608,10 +595,9 @@ class TestServiceRestarts:
         self._wait(
             harness,
             lambda: (m := harness._menu()) is not None
-            and m._state == "PROGRESS"
-            and m._progress_done,
+            and m._state == "CONFIRM",
         )
-        assert "Jack restarted OK. Click to continue." in harness.text()
+        assert "Jack restarted OK. OK" in harness.text()
         snapshot()
         harness.inject(InputEvent.CLICK)
         menu = harness._menu()

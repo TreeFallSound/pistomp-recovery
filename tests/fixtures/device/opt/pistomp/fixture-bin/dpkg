@@ -1,7 +1,14 @@
 #!/bin/sh
 # Fixture dpkg: `--verify <pkg>` prints fixture-state/<pkg>.verify, if any. Like
 # the real one, it exits 0 whether or not files differ. Waits while
-# fixture-state/verify.hold exists.
+# fixture-state/verify.hold exists. `--configure` finds the lock taken while
+# fixture-state/dpkg-locked exists.
+case "$*" in
+  *--configure*)
+    [ -e "$(dirname "$0")/../fixture-state/dpkg-locked" ] || exit 0
+    echo "dpkg: error: dpkg frontend lock was locked by apt-get process with pid 115" >&2
+    exit 2 ;;
+esac
 while [ -f "$(dirname "$0")/../fixture-state/verify.hold" ]; do sleep 0.05; done
 cat "$(dirname "$0")/../fixture-state/$2.verify" 2>/dev/null
 exit 0

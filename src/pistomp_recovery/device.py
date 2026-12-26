@@ -47,10 +47,6 @@ class DevicePaths:
         return self._p("/home/pistomp/.pistomp-recovery")
 
     @property
-    def packages_stamp_file(self) -> Path:
-        return self.recovery_dir / "packages.stamp"
-
-    @property
     def plugins_stamp_file(self) -> Path:
         return self.recovery_dir / "plugins.stamp"
 

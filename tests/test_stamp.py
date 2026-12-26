@@ -74,6 +74,7 @@ def test_a_plugin_stamps_only_that_plugin(log: list[str]) -> None:
 
 
 def test_an_unknown_facet_is_refused(log: list[str]) -> None:
-    with pytest.raises(SystemExit):
-        stamp.main(["stamp", "--facet", "nope"])
+    for name in ("nope", "packages"):
+        with pytest.raises(SystemExit):
+            stamp.main(["stamp", "--facet", name])
     assert log == []

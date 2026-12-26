@@ -1,0 +1,30 @@
+ System                          ← Back
+ amidithru                        1.0-2▲
+ browsepy                       0.5.6-2█
+ cabsim-lv2                     1.1.1-5█
+ ffmpeg-pistomp                 7.1.1-2█
+ fluidsynth-headless            2.5.2-2█
+ hylia                            1.0-2█
+ jack-capture                  0.9.73-2░
+ jack2-pistomp *               1.9.22-9░
+ jackbridge                       1.0-5░
+ lcd-splash                      1.0-23░
+ lg-pistomp                     0.2.2-5░
+ libfluidsynth2-compat          2.3.4-3░
+ mod-host-pistomp              0.10.6-9▼
+
+
+@0 0-39=title_fg/title_bg
+@1 0-10=sel_fg/sel_bg 34-38=accent/bg 39=text_dim/bg
+@2 32-38=accent/bg 39=text_dim/bg
+@3 32-38=accent/bg 39=text_dim/bg
+@4 32-38=accent/bg 39=text_dim/bg
+@5 32-38=accent/bg 39=text_dim/bg
+@6 34-38=accent/bg 39=text_dim/bg
+@7 31-38=accent/bg 39=text_dim/bg
+@8 31-38=accent/bg 39=text_dim/bg
+@9 34-38=accent/bg 39=text_dim/bg
+@10 33-38=accent/bg 39=text_dim/bg
+@11 32-38=accent/bg 39=text_dim/bg
+@12 32-38=accent/bg 39=text_dim/bg
+@13 31-38=accent/bg 39=text_dim/bg

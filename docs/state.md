@@ -1,6 +1,6 @@
 # Checkpoints and factory state
 
-A **facet** is one kind of state that can be rolled back. Each implements the `Facet` protocol in `facet.py` and offers up to two targets: `stamp`, the last checkpoint, and `factory`.
+A **facet** is one kind of state that can be rolled back. Each implements the `Facet` protocol in `facet.py` and offers up to two targets: `stamp`, the last checkpoint, and `factory`. Packages have only `factory`.
 
 | Facet | Menu entry | Tracks | Checkpoint | Factory |
 | --- | --- | --- | --- | --- |
@@ -8,7 +8,7 @@ A **facet** is one kind of state that can be rolled back. Each implements the `F
 | `plugins` | Plugins | PatchStorage bundles in `~/data/.lv2` | `plugins.stamp`, a list of names | `lv2plugins.tar.gz`, downloaded |
 | `config` | Config | `default_config.yml`, `settings.yml` | `config.git`, `HEAD` | `config.git`, `factory` branch |
 | `boot` | Config | `config.txt`, `cmdline.txt`, `pistomp.conf`, `/etc/default/jack`, `asound.state` | `system.git`, `HEAD` | `system.git`, `factory` branch |
-| `packages` | System | Every package in our apt repo | `packages.stamp`, JSON versions | `/etc/pistomp/factory-packages.list` |
+| `packages` | System | Every package in our apt repo | none | `/etc/pistomp/factory-packages.list` |
 
 The repos and stamp files are in `/home/pistomp/.pistomp-recovery/`. Names to watch: the `boot` facet keeps its history in `system.git`, but appears under **Config**; **System** means packages. `DOMAIN_FACETS` in `constants.py` maps menu entries to facets.
 
@@ -27,15 +27,15 @@ The repos and stamp files are in `/home/pistomp/.pistomp-recovery/`. Names to wa
 
 ## Who makes checkpoints
 
-pi-Stomp runs `pistomp-stamp stamp <bundle>` when a pedalboard loads, which checkpoints that board and nothing else. Up to 0.1.0-40 the same command also stamped every other facet. The image seeds `packages.stamp` with the factory versions. Nothing else stamps by itself: `config`, `boot`, `plugins` and `packages` move only when someone runs `pistomp-stamp`. TreeFallSound/pi-stomp#284 would make pi-Stomp stamp `boot` and `config`.
+pi-Stomp runs `pistomp-stamp stamp <bundle>` when a pedalboard loads, which checkpoints that board and nothing else. Up to 0.1.0-40 the same command also stamped every other facet. Nothing else stamps by itself: `config`, `boot` and `plugins` move only when someone runs `pistomp-stamp`. TreeFallSound/pi-stomp#284 would make pi-Stomp stamp `boot` and `config`.
 
-**Known gap:** nothing stamps `packages` after an update, so "Reset to Checkpoint" on packages goes back to the last manual stamp, or to the factory versions.
+**Packages have no checkpoint, on purpose.** Loading a pedalboard shows that pi-Stomp and the audio stack work, but says nothing about Bluetooth, WiFi or USB. A checkpoint that covers every package would need each one to define its own check. Going back is a factory reset, a move down a channel, or the restore after a failed install. `packages.stamp`, which the image still writes, is ignored.
 
 ## Adding a facet
 
 1. Implement `Facet`, or give `FileFacet` a list of files. Take paths from `DevicePaths`.
 2. Register it in `register_default_facets()`.
-3. Add it to `FACET_NAMES` and `DOMAIN_FACETS` in `constants.py`, and to `FACET_ORDER` in `stamp.py`. A new menu entry also goes in `RealDataBackend.domains()`.
+3. Add it to `FACET_NAMES` and `DOMAIN_FACETS` in `constants.py`, and, if it has a checkpoint, to `FACET_ORDER` in `stamp.py`. A new menu entry also goes in `RealDataBackend.domains()`.
 4. Add its files to `tests/fixtures/device/`, and test a stamp and both rollbacks.
 
 `RealDataBackend.domain_items()` matches actions by label, so use exactly `Rollback to stamp` and `Rollback to factory`.

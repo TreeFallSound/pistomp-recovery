@@ -1,0 +1,11 @@
+libfluidsynth2-compat (2.3.4-4) trixie; urgency=medium
+
+  * Rebuild with the changelog-derived build version (#96); package contents unchanged.
+
+ -- pi-Stomp <noreply@github.com>  Fri, 18 Dec 2026 04:27:36 +0000
+
+libfluidsynth2-compat (2.3.4-3) trixie; urgency=medium
+
+  * Add Priority field to debian/control for reprepro compatibility.
+
+ -- pi-Stomp <noreply@github.com>  Thu, 25 Jun 2026 20:54:58 +0000

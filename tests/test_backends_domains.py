@@ -120,11 +120,11 @@ class _FlakyManager:
     def would_remove(self, names: list[str]) -> tuple[str, ...]:
         return ()
 
-    def download(self, names: list[str]) -> bool:
+    def download(self, names: list[str], *_: object) -> bool:
         self.calls.append("download")
         return self._ready
 
-    def sync_db(self) -> bool:
+    def sync_db(self, *_: object) -> bool:
         self.calls.append("sync_db")
         self._ready = self._refresh_helps
         return True
@@ -132,7 +132,7 @@ class _FlakyManager:
     def versions_before(self, names: list[str]) -> dict[str, str]:
         return {}
 
-    def install(self, names: list[str]) -> bool:
+    def install(self, names: list[str], *_: object) -> bool:
         self.calls.append("install")
         return True
 
@@ -154,7 +154,7 @@ class TestDownloadRetry:
             (
                 _FlakyManager(refresh_helps=False),
                 ["download", "sync_db", "download"],
-                "Download failed",
+                "Download failed.",
             ),
         ],
         ids=["no-refresh-needed", "refresh-repairs", "gives-up-after-one-retry"],
@@ -171,13 +171,13 @@ class TestDownloadRetry:
         finished = threading.Event()
         titles: list[str] = []
 
-        def progress(title: str, frac: float, status: str, done: bool) -> None:
+        def progress(title: str, frac: float, status: str, done: bool, **_: object) -> None:
             titles.append(title)
             if done:
                 finished.set()
 
         # Not in PACKAGE_SERVICES, so nothing is restarted.
-        data.install_packages(["lg-pistomp"], progress)
+        data.install_packages(["lg-pistomp"], progress, threading.Event())
         assert finished.wait(10)
         assert manager.calls == calls
         assert titles[-1] == outcome

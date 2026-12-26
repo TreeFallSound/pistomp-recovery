@@ -1,0 +1,100 @@
+pistomp-recovery (0.1.0-41) trixie; urgency=medium
+
+  * When an update fails to download, recovery refreshes every package list
+    and tries once more, which repairs pedals whose Debian lists an older
+    recovery had deleted.
+  * New, sharper screens. The main menu is titled "Recovery and Updates".
+  * The Audio menu can go back from an external interface to the internal
+    audio card, on pedals that support choosing one.
+  * Loading a pedalboard checkpoints only that pedalboard.
+  * Restarting jack works when its audio driver is stuck, and no longer
+    brings up the crash screen the next time recovery opens.
+
+ -- pi-Stomp <noreply@github.com>  Wed, 23 Dec 2026 05:24:37 +0000
+
+pistomp-recovery (0.1.0-41~pre3) trixie; urgency=medium
+
+  * When an update fails to download, recovery refreshes every package list
+    and tries once more. Packages that need something new from Debian
+    install again on pedals whose lists an older recovery had deleted.
+  * Loading a pedalboard checkpoints only that pedalboard. Before, it also
+    checkpointed unsaved changes to every other one, so Reset to Checkpoint
+    could not undo them.
+  * Opening recovery soon after restarting jack from its menu no longer
+    shows the crash screen.
+
+ -- pi-Stomp <noreply@github.com>  Wed, 23 Dec 2026 05:19:01 +0000
+
+pistomp-recovery (0.1.0-41~pre2) trixie; urgency=medium
+
+  * The screen is drawn as a 40x15 grid of character cells from bundled
+    CP437 bitmap fonts instead of with pygame. pygame, pillow and numpy
+    are no longer bundled.
+  * The main menu is titled "Recovery and Updates".
+
+ -- pi-Stomp <noreply@github.com>  Fri, 18 Dec 2026 05:42:50 +0000
+
+pistomp-recovery (0.1.0-41~pre1) trixie; urgency=medium
+
+  * The Audio menu offers "Reset to internal audio" when jack is set to an
+    external interface and pistomp-audio-select is installed. Its confirm
+    and the main menu's Audio row name the interface.
+  * Recovery no longer holds the HAT while it runs (SDL_AUDIODRIVER=dummy),
+    so jack can start on the HAT from inside recovery.
+  * Restart jack sends SIGKILL first when the jack unit counts it as
+    success, so a dead ALSA driver cannot block the restart.
+  * pistomp-stamp stamp --facet stamps only the named facets. Stamping a
+    pedalboard bundle or a plugin stamps only that, not boot, config and
+    packages too.
+
+ -- pi-Stomp <noreply@github.com>  Thu, 17 Dec 2026 23:22:30 +0000
+
+pistomp-recovery (0.1.0-40) trixie; urgency=medium
+
+  * Resume frees the panel's GPIO lines before it starts the stack, so the
+    boot splash can draw the web interface stage.
+  * Crash recovery names the unit that failed first, not a dependent that
+    systemd stopped while it was still starting.
+
+ -- pi-Stomp <noreply@github.com>  Wed, 16 Dec 2026 00:34:59 +0000
+
+pistomp-recovery (0.1.0-39) trixie; urgency=medium
+
+  * Drop the boot splash handoff and the lcd-splash dependency; lcd-splash ships the handoff as a drop-in.
+  * Add the pull-up on the panel reset line (gpio=5=pu) to config.txt: recovery adopts the panel without a reset.
+
+ -- pi-Stomp <noreply@github.com>  Mon, 14 Dec 2026 02:45:45 +0000
+
+pistomp-recovery (0.1.0-38) trixie; urgency=medium
+
+  * Updates no longer deletes the Debian and Raspberry Pi package indexes
+    when it refreshes the pi-Stomp repo, so packages with new Debian
+    dependencies install again.
+
+ -- pi-Stomp <noreply@github.com>  Tue, 15 Dec 2026 18:28:57 +0000
+
+pistomp-recovery (0.1.0-37) trixie; urgency=medium
+
+  * Add an update channel switch (Stable, Testing, Unstable) to the main
+    menu. Moving to a more stable channel reinstalls, at that channel's
+    version, every pi-Stomp package newer than anything it offers.
+
+ -- pi-Stomp <noreply@github.com>  Tue, 15 Dec 2026 18:19:16 +0000
+
+pistomp-recovery (0.1.0-35) trixie; urgency=medium
+
+  * Adopt the lcd-splash panel on pi-Stomp Core instead of resetting it, so
+    entering recovery no longer flashes white. Depends on lcd-splash 1.0-22,
+    which pulls up the panel reset line that recovery's reset used to cover.
+
+ -- pi-Stomp <noreply@github.com>  Mon, 14 Dec 2026 04:39:49 +0000
+
+pistomp-recovery (0.1.0-34) trixie; urgency=medium
+
+  * Write root-owned boot files through sudo. Recovery runs as pistomp,
+    so the Audio Card menu, Factory Reset's card seeding and boot-file
+    restores failed with Permission denied on /boot/firmware/config.txt
+    and /var/lib/alsa/asound.state. A failed card switch now shows an
+    error screen instead of silently staying on the menu.
+
+ -- pi-Stomp <noreply@github.com>  Fri, 25 Sep 2026 03:57:08 +0000

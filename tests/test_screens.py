@@ -383,7 +383,7 @@ def test_channel_confirm_text() -> None:
     assert confirm("stable", "testing") == (
         "Switch to Testing?\nPre-release packages may have bugs."
     )
-    assert confirm("testing", "unstable").startswith("Switch to Unstable?\nUntested")
+    assert confirm("testing", "unstable").startswith("Switch to Unstable?\nUnstable releases")
     assert confirm("unstable", "testing") == (
         "Switch to Testing?\nNewer or modified packages will be reverted."
     )
@@ -443,7 +443,7 @@ class TestConfirmAndProgress:
         snapshot("progress")
         harness.inject(InputEvent.RIGHT, InputEvent.CLICK, InputEvent.LONG_CLICK)
         assert screen._state == "PROGRESS"
-        screen.set_progress("Update complete", 1.0, "Done.", done=True)
+        screen.show_result("Update complete", "Done.")
         harness.redraw()
         assert "Update complete" in harness.text()
         snapshot("done")

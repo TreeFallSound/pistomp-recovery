@@ -7,10 +7,18 @@ from pathlib import Path
 from pistomp_recovery.constants import PISTOMP_APT_ORIGIN
 from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.facet import RollbackTarget
-from pistomp_recovery.items import Action, Item
+from pistomp_recovery.items import Action, Item, PackageUpdate
 from pistomp_recovery.packages.manager import PackageManager, detect_package_manager
 
 logger = logging.getLogger(__name__)
+
+
+def with_update_all(updates: list[PackageUpdate]) -> list[Item]:
+    """Rows for ``updates``, led by Update All when there is more than one."""
+    items = [Item(u.name, u.name, False, u.new_version, [], update=u) for u in updates]
+    if len(items) > 1:
+        items.insert(0, Item("all", "Update All", False, f"{len(items)} packages", []))
+    return items
 
 
 class PackageFacet:
@@ -65,31 +73,13 @@ class PackageFacet:
     def available_updates(self) -> list[tuple[str, str, str]]:
         return self._manager.check_updates(self._packages)
 
-    @staticmethod
-    def _update_item(name: str, old_ver: str, new_ver: str) -> Item:
-        """Row for an available update. New packages carry no old version."""
-        return Item(
-            name=name,
-            label=f"{name} {old_ver}" if old_ver != "not-installed" else name,
-            dirty=False,
-            right=f"\u2191{new_ver}",
-            actions=[],
-        )
-
     def remote_updates(self) -> list[Item]:
-        updates = self.available_updates()
-        items = [self._update_item(name, old_ver, new_ver) for name, old_ver, new_ver in updates]
-        if len(items) > 1:
-            items.append(
-                Item(
-                    name="all",
-                    label="Update All",
-                    dirty=False,
-                    right=f"{len(items)} pkgs",
-                    actions=[],
-                )
-            )
-        return items
+        return with_update_all(
+            [
+                PackageUpdate(name, "" if old == "not-installed" else old, new)
+                for name, old, new in self.available_updates()
+            ]
+        )
 
     def list_items(self) -> list[Item]:
         installed = self._collect_versions()

@@ -9,10 +9,12 @@ implementations; tests inject fake input and capture the grid.
 from __future__ import annotations
 
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Callable, Protocol, runtime_checkable
 
 from pistomp_recovery.items import Item
+from pistomp_recovery.packages.changelog import PackageNotes
 from pistomp_recovery.service import CrashInfo
 from pistomp_recovery.ui.grid import Grid
 from pistomp_recovery.ui.widgets.misc import Box, InputEvent
@@ -52,7 +54,28 @@ class InputBackend(Protocol):
     def poll(self) -> list[InputEvent]: ...
 
 
-ProgressCallback = Callable[[str, float, str, bool], None]
+CANCELLED: str = "Cancelled"
+
+
+class ProgressCallback(Protocol):
+    """Reports one step of long work: a title, how far along it is, and a detail line.
+
+    ``done`` ends the work, with ``title`` and ``status`` as its result; a ``frac``
+    of 1.0 means it worked. ``output`` is then what the tools printed, for the
+    player to read after a failure. Work stopped by its cancel event ends with
+    the title :data:`CANCELLED`.
+    """
+
+    def __call__(
+        self,
+        title: str,
+        frac: float,
+        status: str,
+        done: bool,
+        *,
+        cancellable: bool = False,
+        output: Sequence[str] = (),
+    ) -> None: ...
 
 
 @runtime_checkable
@@ -84,27 +107,18 @@ class DataBackend(Protocol):
     def has_internet(self) -> bool:
         """Return True if the device can reach the internet.
 
-        Used before entering the Updates picker to decide whether to attempt a
-        package-DB sync.  Implementations should be fast (TCP probe with a
-        short timeout).
-        """
-        ...
-
-    def refresh_package_db(self) -> None:
-        """Sync the distro package database (apt-get update / pacman -Sy).
-
-        Called from a background thread by the UI before loading the Updates
-        picker.
+        Implementations should be fast (TCP probe with a short timeout).
         """
         ...
 
     def refresh_package_db_streaming(
         self, line_callback: Callable[[str], None], cancel_event: threading.Event
-    ) -> None:
+    ) -> bool:
         """Sync only the pistomp repo, streaming output lines via ``line_callback``.
 
         ``cancel_event`` is checked between lines; when set the operation is
         aborted and the method returns early.  Called from a background thread.
+        False means the updates on offer are still those of the last sync.
         """
         ...
 
@@ -112,19 +126,20 @@ class DataBackend(Protocol):
         self,
         packages: list[str],
         progress: ProgressCallback,
+        cancel_event: threading.Event,
     ) -> bool:
-        """Download, install, and stamp the given packages.
+        """Download and install the given packages, then restart what they affect.
 
         Backends may run this on a worker thread; progress() must be safe to
-        call from that thread.  The return value is True on success.
+        call from that thread.  ``cancel_event`` works until the download ends;
+        steps it can stop are reported as ``cancellable``.
         """
         ...
 
-    def package_detail(self, name: str) -> list[str]:
-        """Return display lines for a package (description / changelog excerpt).
+    def whats_new(self, packages: list[str]) -> list[PackageNotes]:
+        """What each of the offered updates ``packages`` changes, in that order.
 
-        Read from the local package-manager cache — no network required.
-        Returns an empty list when nothing is available.
+        Fetches changelogs, so call it from a background thread.
         """
         ...
 

@@ -21,6 +21,8 @@ ColorName = Literal[
     "progress_bg",
     "progress_fg",
     "shadow",
+    "testing",
+    "unstable",
 ]
 
 # Softened EGA / QBASIC IDE palette. The classic IDE was a deep EGA blue
@@ -46,4 +48,7 @@ COLORS: dict[ColorName, Color] = {
     "progress_bg": (20, 20, 90),
     "progress_fg": (90, 230, 230),
     "shadow": (0, 0, 0),
+    # Update channels: lcd-splash's violet and pink, lightened to read on the blue.
+    "testing": (190, 155, 255),
+    "unstable": (255, 130, 190),
 }

@@ -11,15 +11,21 @@ Recovery updates only the packages in our own apt repo, found by `Origin: pistom
 - The scoped run keeps apt's package caches off disk. Otherwise every later apt call rebuilds the full cache: 22 s and 120 MB on a Pi 3A+.
 - Whether a package is installed comes from `dpkg-query`, never from `apt list`, which marks a removed package as `now` too.
 
+- A refresh that fails keeps the last list and says so. `APT::Update::Error-Mode=any` is what makes apt report it: by default it exits 0 when it can't reach a server.
+
+**What's New** is the screen between the list and the install, the same for one package and for Update All. `whats_new()` fetches changelogs with `apt-get changelog`, which our repo supports through the `Changelogs:` line in its `Release` files, and shows every entry newer than the installed version. Pre-release entries are included, because the final one doesn't always repeat them. A changelog that can't be fetched never blocks the install.
+
 If `~/pi-stomp` was turned into a git repo with `util/expand-git.sh`, recovery refuses to update `pi-stomp`, and **Update All** skips it.
 
 ## Installing
 
-Download, install, then restart the services that `PACKAGE_SERVICES` lists for those packages, if they are running. **When you add a package that a running service loads, add it there.** Dictionary order is restart order. A package that isn't listed takes effect at the next boot. An update to recovery itself restarts recovery last.
+Download, install, then restart the services that `PACKAGE_SERVICES` lists for every package apt touched, if they are running. **When you add a package that a running service loads, add it there.** Dictionary order is restart order. A package that isn't listed takes effect at the next boot. An update to recovery itself restarts recovery last.
 
 `prepare()` runs before anything changes the installed packages. It waits up to two minutes for another package tool, and the screen says so. Then it finishes an install that lost power: apt refuses to run until `dpkg --configure -a` has, and `--fix-broken` fetches a dependency that never arrived. apt accepts that option only when no package is named.
 
 `_apt_install()` holds the options every install shares. dpkg's question about an edited config file would fail the install, since nobody can answer it, so the player's version stays. `--no-remove` makes apt fail rather than remove a package, and the screen names it. **So a new package can't replace an old one through `Conflicts:`**; pedals would refuse the update.
+
+`APT::Status-Fd` makes apt report its progress in lines that `AptProgress` turns into steps for the screen. Only the download can be cancelled. Cancelling sends SIGTERM, which sudo passes on; SIGKILL would stop sudo and leave apt running. When something fails, `explain()` turns apt's output into one sentence, and **Details** shows the rest.
 
 If the download fails, `install_packages()` runs a full `apt-get update` and tries once more. The refresh above never fetches the Debian indexes, and recovery before 0.1.0-38 deleted them, so without this a package with a new Debian dependency can never install.
 
@@ -56,5 +62,7 @@ The check hashes every packaged file, which is too slow for startup on a Pi 3. I
 Files that no package owns stay on disk after a reinstall.
 
 ## Versions
+
+`version_label()` decides how a version looks on every screen: its text, and its channel's colour. A snapshot of `main` shows when it was built, such as "Yesterday 15:50". lcd-splash uses the same colours, darker, for the channel the pedal follows; here they mark each version, since a pedal on Unstable runs mostly stable packages.
 
 `packages/debversion.py` compares versions as dpkg does, in Python, so that the tests run off a pedal.

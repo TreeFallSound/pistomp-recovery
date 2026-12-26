@@ -23,11 +23,12 @@ class LogViewScreen(Screen):
         grid: Grid,
         lines: list[str],
         on_back: Callable[[], None],
+        title: str = "Crash Log",
     ) -> None:
         super().__init__(grid)
         self._lines: list[str] = lines
         self._on_back: Callable[[], None] | None = on_back
-        self._header: Header = Header("Crash Log", ICON_BACK)
+        self._header: Header = Header(title, ICON_BACK)
         self._scroll: int = max(0, len(lines) - self._content_lines())
         self._hscroll: int = 0
         self._sel: int = len(lines) - 1 if lines else 0

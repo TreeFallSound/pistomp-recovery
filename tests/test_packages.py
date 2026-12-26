@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from pistomp_recovery.device import DevicePaths
-from pistomp_recovery.items import Item
+from pistomp_recovery.items import PackageUpdate
 from pistomp_recovery.packages.manager import _AVAILABLE_LINE, _UPGRADABLE_LINE, AptManager
 from pistomp_recovery.packages.packages import PackageFacet, make_package_facet
 
@@ -113,7 +113,6 @@ def test_available_line_regex_matches_every_apt_list_shape() -> None:
 def test_check_updates_surfaces_new_and_upgradable(monkeypatch: Any) -> None:
     """A not-installed repo package appears with old_ver 'not-installed'."""
     mgr = AptManager()
-    mgr._synced = True  # skip sync_db
 
     def fake_run(args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
         return _completed(DPKG_QUERY_OUTPUT if args[0] == "dpkg-query" else APT_LIST_OUTPUT)
@@ -165,8 +164,7 @@ def test_discover_packages_includes_not_installed(tmp_path: Path) -> None:
     assert discovered == ("jack2-pistomp", "pi-stomp", "pistomp-bluetooth")
 
 
-def test_remote_updates_labels_new_package_without_old_version() -> None:
-    """New-package rows show no old version; upgradable rows show both."""
+def test_remote_updates_lead_with_update_all() -> None:
     mgr = _FakeManager(
         updates=[
             ("jack2-pistomp", "1.9.12-1", "1.9.13-1"),
@@ -174,13 +172,11 @@ def test_remote_updates_labels_new_package_without_old_version() -> None:
         ]
     )
     facet = PackageFacet(mgr, ("jack2-pistomp", "pistomp-bluetooth"))  # type: ignore[arg-type]
-    items = facet.remote_updates()
-    assert items[0].label == "jack2-pistomp 1.9.12-1"
-    assert items[0].right == "↑1.9.13-1"
-    assert items[1].label == "pistomp-bluetooth"
-    assert items[1].right == "↑1.0.0~pre1"
-    # Two updates → "Update All" row appended.
-    assert items[2].name == "all"
+    assert [(i.label, i.update) for i in facet.remote_updates()] == [
+        ("Update All", None),
+        ("jack2-pistomp", PackageUpdate("jack2-pistomp", "1.9.12-1", "1.9.13-1")),
+        ("pistomp-bluetooth", PackageUpdate("pistomp-bluetooth", "", "1.0.0~pre1")),
+    ]
 
 
 def test_a_package_published_after_startup_is_listed(tmp_path: Path, monkeypatch: Any) -> None:
@@ -200,14 +196,7 @@ def test_a_package_published_after_startup_is_listed(tmp_path: Path, monkeypatch
     index.write_text(
         "Package: helm-pistomp\nVersion: 1.0.0-1\n\nPackage: mod-ui\nVersion: 3.1-1\n"
     )
-    assert [i.name for i in facet.remote_updates()] == ["helm-pistomp", "mod-ui", "all"]
-
-
-def test_update_item_helper_drops_not_installed_label() -> None:
-    item: Item = PackageFacet._update_item("pistomp-bluetooth", "not-installed", "1.0.0")
-    assert item.label == "pistomp-bluetooth"
-    item = PackageFacet._update_item("mod-ui", "0.13.0-1", "0.14.0-1")
-    assert item.label == "mod-ui 0.13.0-1"
+    assert [i.name for i in facet.remote_updates()] == ["all", "helm-pistomp", "mod-ui"]
 
 
 def test_factory_items_mark_changed_packages(tmp_path: Path) -> None:

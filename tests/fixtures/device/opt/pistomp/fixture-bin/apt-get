@@ -1,28 +1,65 @@
 #!/bin/sh
-# Fixture apt-get. In fixture-state/, `hold-<step>` pauses a step until the file is
+# Fixture apt-get. In fixture-state/, `hold-<step>` pauses a step halfway until the file is
 # removed, and `fail-<step>` holds the error it dies with. Steps: update, download, install.
-# `plan` is what a dry run prints.
-state="$(dirname "$0")/../fixture-state"
+# `plan` is what a dry run prints. `changelog` serves apt/changelogs/.
+root="$(dirname "$0")/../../.."
+state="$root/opt/pistomp/fixture-state"
 case "$*" in
   *" -s "*) cat "$state/plan" 2>/dev/null; exit 0 ;; # a dry run
-  *--download-only*) step=download ;;
+  *--download-only*install* | *install*--download-only*) step=download ;;
+  changelog*)
+    for arg in "$@"; do
+      cp "$root/apt/changelogs/${arg%%=*}" "./${arg%%=*}.changelog" 2>/dev/null
+    done
+    exit 0 ;;
   *install*) step=install ;;
   *update*) step=update ;;
   *) exit 0 ;;
 esac
-while [ -e "$state/hold-$step" ]; do sleep 0.02; done
-if [ -e "$state/fail-$step" ]; then cat "$state/fail-$step" >&2; exit 100; fi
+
+args="$*" packages="" option=""
+for arg in "$@"; do
+  case "$arg" in
+    -o) option=1; continue ;;
+    -* | install) ;;
+    *) [ -n "$option" ] || packages="$packages ${arg%%=*}" ;;
+  esac
+  option=""
+done
+set -- $packages
+total=$#
+half=$(((total + 1) / 2))
+
+finish() {
+  while [ -e "$state/hold-$step" ]; do sleep 0.02; done
+  if [ -e "$state/fail-$step" ]; then cat "$state/fail-$step" >&2; exit 100; fi
+}
+
 case "$step" in
   update)
+    finish
     # A full update drops the index of a suite whose source list is gone.
-    case "$*" in *List-Cleanup=0*) ;; *)
-      root="$(dirname "$0")/../../.."
+    case "$args" in *List-Cleanup=0*) ;; *)
       for suite in testing unstable; do
         [ -e "$root/etc/apt/sources.list.d/pistomp-$suite.list" ] ||
           rm -f "$root"/var/lib/apt/lists/*_dists_trixie-"$suite"_*
       done ;;
     esac
     echo "Hit:1 https://treefallsound.github.io/pi-gen-pistomp trixie InRelease"; echo "Reading package lists..." ;;
-  install) echo "Setting up packages..." ;;
+  download)
+    echo "Reading package lists..."
+    echo "$total upgraded, 0 newly installed, 0 to remove and 0 not upgraded."
+    echo "Need to get 98.4 MB of archives."
+    echo "dlstatus:$half:42.0000:Retrieving file $half of $total"
+    finish ;;
+  install)
+    echo "$total upgraded, 0 newly installed, 0 to remove and 0 not upgraded."
+    n=0
+    for name in "$@"; do
+      n=$((n + 1))
+      echo "pmstatus:$name:$((n * 50 / total)).0000:Unpacking $name (arm64)"
+      [ $n -ne $half ] || finish
+    done
+    for name in "$@"; do echo "pmstatus:$name:100.0000:Installed $name (arm64)"; done ;;
 esac
 exit 0

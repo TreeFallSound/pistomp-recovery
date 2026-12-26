@@ -10,10 +10,11 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Sequence
 from typing import Callable
 
 from pistomp_recovery import git_util
-from pistomp_recovery.backends import AppBackends
+from pistomp_recovery.backends import CANCELLED, AppBackends, ProgressCallback
 from pistomp_recovery.constants import (
     AUDIO_CARD_OVERLAYS,
     DOMAIN_PLUGINS,
@@ -22,8 +23,10 @@ from pistomp_recovery.constants import (
 from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.items import Item, Row, Target
 from pistomp_recovery.packages.channel import CHANNEL_LABELS, CHANNELS
+from pistomp_recovery.packages.versions import version_label
 from pistomp_recovery.service import BootMode, CrashInfo
 from pistomp_recovery.ui.grid import COLS, ROWS, Grid
+from pistomp_recovery.ui.notes import notes_rows
 from pistomp_recovery.ui.screens import Screen
 from pistomp_recovery.ui.screens.crash import CrashScreen
 from pistomp_recovery.ui.screens.log_view import LogViewScreen
@@ -33,6 +36,8 @@ from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 from pistomp_recovery.util import human_size
 
 _RESTART_MAX_COLS: int = COLS - 2
+
+_POWER_WARNING: str = "Don't turn off the power"
 
 logger = logging.getLogger(__name__)
 
@@ -340,16 +345,11 @@ class RecoveryAppCore:
     def _reinstall_package(self, name: str) -> None:
         screen: Screen | None = self.current_screen()
         if isinstance(screen, MenuScreen):
-            menu = screen
 
-            def progress(title: str, frac: float, status: str, done: bool) -> None:
-                if done and frac >= 1.0:
-                    self._modified_packages = tuple(
-                        n for n in self._modified_packages if n != name
-                    )
-                menu.set_progress(title, frac, status, done=done)
-                self._mark_dirty(None)
+            def on_success() -> None:
+                self._modified_packages = tuple(n for n in self._modified_packages if n != name)
 
+            progress = self._progress_on(screen, hint=_POWER_WARNING, on_success=on_success)
             self._backends.data.reinstall_package(name, progress)
 
     def _show_audio_card_menu(self) -> None:
@@ -437,7 +437,7 @@ class RecoveryAppCore:
             risk = (
                 "Pre-release packages may have bugs."
                 if target == "testing"
-                else "Untested builds from main may break things."
+                else "Unstable releases of main may break things."
             )
             return f"Switch to {label}?\n{risk}"
         ask = f"Re-sync with {label}?" if target == current else f"Switch to {label}?"
@@ -447,12 +447,7 @@ class RecoveryAppCore:
         screen: Screen | None = self.current_screen()
         if not isinstance(screen, MenuScreen):
             return
-        menu = screen
-
-        def progress(title: str, frac: float, status: str, done: bool) -> None:
-            menu.set_progress(title, frac, status, done=done)
-            self._mark_dirty(None)
-
+        progress = self._progress_on(screen, hint=_POWER_WARNING)
         progress(f"Switching to {CHANNEL_LABELS[target]}", 0.0, "", False)
         self._backends.data.change_apt_channel(target, progress)
 
@@ -495,7 +490,7 @@ class RecoveryAppCore:
 
     def _show_factory_plugins_menu(self) -> None:
         menu = self._push_menu("Factory Plugins", [], back=True)
-        menu.set_progress("Factory Plugins", 0.0, "Checking download size...", done=False)
+        menu.set_progress("Factory Plugins", 0.0, "Checking download size...")
         self._mark_dirty(None)
 
         def _fetch() -> None:
@@ -504,11 +499,7 @@ class RecoveryAppCore:
             confirm = f"Reset all factory plugins?\n{size_str} download"
 
             def _do_reset() -> None:
-                def _progress(status: str, frac: float, detail: str, done: bool) -> None:
-                    menu.set_progress(status, frac, detail, done=done)
-                    self._mark_dirty(None)
-
-                self._backends.data.reset_factory_plugins(_progress)
+                self._backends.data.reset_factory_plugins(self._progress_on(menu))
 
             menu.set_rows(
                 [Row((Target("Reset all factory plugins", _do_reset, confirm=confirm),))]
@@ -519,8 +510,6 @@ class RecoveryAppCore:
         threading.Thread(target=_fetch, daemon=True).start()
 
     def _show_updates_menu(self) -> None:
-        """Push the updates list, streaming apt output to a live tail view."""
-        cancel_event = threading.Event()
         menu = self._push_menu(
             _MODE_TITLES[MODE_UPDATES],
             [],
@@ -529,6 +518,11 @@ class RecoveryAppCore:
             domain=DOMAIN_SYSTEM,
             reload_callback=lambda: self._refresh_domain(MODE_UPDATES, DOMAIN_SYSTEM),
         )
+        self._check_for_updates(menu)
+
+    def _check_for_updates(self, menu: MenuScreen) -> None:
+        """Refresh the updates on offer, streaming apt output to a live tail view."""
+        cancel_event = threading.Event()
         menu.set_tail(_MODE_TITLES[MODE_UPDATES], lambda: cancel_event.set())
         self._mark_dirty(None)
 
@@ -537,21 +531,29 @@ class RecoveryAppCore:
                 menu.append_tail(line)
                 self._mark_dirty(None)
 
-            self._backends.data.refresh_package_db_streaming(on_line, cancel_event)
+            ok = self._backends.data.refresh_package_db_streaming(on_line, cancel_event)
             if cancel_event.is_set():
                 self.pop_screen()
                 return
-            menu.append_tail("")
-            menu.append_tail("Done.")
-            self._mark_dirty(None)
-            cancel_event.wait(0.5)
-            if cancel_event.is_set():
-                self.pop_screen()
-                return
+            if ok:
+                menu.append_tail("")
+                menu.append_tail("Done.")
+                self._mark_dirty(None)
+                cancel_event.wait(0.5)
+                if cancel_event.is_set():
+                    self.pop_screen()
+                    return
             items = self._backends.data.domain_items(MODE_UPDATES, DOMAIN_SYSTEM)
-            rows = self._build_domain_rows(items, MODE_UPDATES, DOMAIN_SYSTEM)
-            menu.set_rows(rows)
+            if items or ok:
+                menu.set_rows(self._build_domain_rows(items, MODE_UPDATES, DOMAIN_SYSTEM))
+            else:
+                menu.set_rows([Row((Target("Not checked yet", lambda: None, enabled=False),))])
             menu.clear_tail()
+            if not ok:
+                menu.open_notice(
+                    "Couldn't check for updates." + ("\nThis list may be old." if items else ""),
+                    Target("Retry", lambda: self._check_for_updates(menu)),
+                )
             self._mark_dirty(None)
 
         threading.Thread(target=_run, daemon=True).start()
@@ -568,40 +570,16 @@ class RecoveryAppCore:
             empty = "No updates available" if mode == MODE_UPDATES else "Nothing to reset"
             return [Row((Target(empty, lambda: None, enabled=False),))]
         expanded = self._pi_stomp_expanded()
-        pkg_names = [
-            it.name
-            for it in items
-            if it.name != "all" and not (expanded and it.name == "pi-stomp")
+        installable = [
+            it for it in items if it.name != "all" and not (expanded and it.name == "pi-stomp")
         ]
-        non_all_count: int = len([i for i in items if i.name != "all"])
         rows: list[Row] = []
         for it in items:
             if it.name == "all":
-                # The "Update All" badge counts only packages we will actually
-                # install — when pi-stomp is filtered out, that is fewer than
-                # the total update count.
-                all_right: str = (
-                    f"{len(pkg_names)} pkgs"
-                    if expanded and len(pkg_names) < non_all_count
-                    else it.right
+                target = Target(it.label, lambda i=it: self._show_whats_new(i.label, installable))
+                rows.append(
+                    Row((target,), right=f"{len(installable)} packages", right_color="text_dim")
                 )
-                if expanded and len(pkg_names) < non_all_count:
-                    all_target = Target(
-                        it.label,
-                        lambda names=pkg_names: self._install_packages(names),
-                        confirm=(
-                            f"Update all {len(pkg_names)} packages?"
-                            " (pi-stomp skipped: using git)"
-                        ),
-                    )
-                else:
-                    all_target = Target(
-                        it.label,
-                        lambda names=pkg_names: self._install_packages(names),
-                        confirm=f"Update all {len(pkg_names)} packages?",
-                    )
-                target = all_target
-                rows.append(Row((target,), right=all_right))
             elif it.name == "pi-stomp" and expanded:
                 status = self._pi_stomp_local_status()
                 label = (
@@ -619,11 +597,12 @@ class RecoveryAppCore:
                 )
                 # The new version cannot be applied; render the badge in red
                 # to flag the upgrade as blocked.
-                rows.append(Row((target,), right=it.right, right_color="error"))
-            elif it.name.startswith("_"):
-                # Informational/error items (e.g. "_offline" for no internet)
-                target = Target(it.label, lambda: None, enabled=False)
-                rows.append(Row((target,), right=it.right))
+                right = version_label(it.right)[0]
+                rows.append(Row((target,), right=right, right_color="error"))
+            elif it.update is not None:
+                target = Target(it.label, lambda i=it: self._show_whats_new(i.name, [i]))
+                text, color = version_label(it.update.new_version)
+                rows.append(Row((target,), right=text, right_color=color))
             else:
                 target = self._item_target(it, mode, domain)
                 rows.append(Row((target,), right=it.right))
@@ -649,18 +628,6 @@ class RecoveryAppCore:
         return domain
 
     def _item_target(self, item: Item, mode: str, domain: str) -> Target:
-        if mode == MODE_UPDATES:
-            if item.actions:
-                action = item.actions[0]
-                return Target(
-                    item.label,
-                    self._wrap_with_refresh(action.callback, mode, domain),
-                    confirm=action.confirm,
-                )
-            return Target(
-                item.label,
-                lambda it=item: self._show_package_detail(it, mode, domain),
-            )
         if not item.actions:
             return Target(item.label, lambda: None, enabled=False)
         if len(item.actions) == 1:
@@ -675,45 +642,21 @@ class RecoveryAppCore:
             lambda: self._show_item_detail(item, mode, domain),
         )
 
-    def _show_package_detail(self, item: Item, mode: str, domain: str) -> None:
-        """Push a detail screen showing description/changelog then an Install button."""
-        name = item.name
-        old_ver = item.label.removeprefix(name).strip()
-        new_ver = item.right.lstrip("↑")
-
-        install_target = Target(
-            "Install",
-            lambda: self._install_packages([name]),
+    def _show_whats_new(self, title: str, items: list[Item]) -> None:
+        """Push the screen that says what updates change, and installs them."""
+        names = [it.name for it in items]
+        menu = self._push_menu(title, [], back=True)
+        menu.set_progress(title, 0.0, "Loading...")
+        label = "Install" if len(names) == 1 else f"Install {len(names)} packages"
+        install = Target(label, lambda: self._install_packages(menu, names))
+        skipped = (
+            "pi-stomp skipped: using git."
+            if len(names) > 1 and self._pi_stomp_expanded()
+            else ""
         )
-
-        def reload_cb() -> None:
-            self.pop_screen()
-            self._refresh_domain(mode, domain)
-
-        menu = self._push_menu(
-            name,
-            [],
-            back=True,
-            mode=mode,
-            domain=domain,
-            reload_callback=reload_cb,
-        )
-        menu.set_progress(name, 0.0, "Loading...", done=False)
-        self._mark_dirty(None)
 
         def _run() -> None:
-            detail = self._backends.data.package_detail(name)
-            # New packages (OTA rollouts) carry no installed version.
-            version_line = f"{old_ver} → {new_ver}" if old_ver else f"install {new_ver}"
-            rows: list[Row] = [
-                Row(prefix=version_line),
-                Row(prefix="---", separator=True),
-            ]
-            for line in detail:
-                rows.append(Row(prefix=line, selectable=True))
-            rows.append(Row(prefix="---", separator=True))
-            rows.append(Row((install_target,)))
-            menu.set_rows(rows)
+            menu.set_rows(notes_rows(self._backends.data.whats_new(names), install, skipped))
             menu.clear_progress()
             self._mark_dirty(None)
 
@@ -774,7 +717,7 @@ class RecoveryAppCore:
         menu: MenuScreen | None = screen if isinstance(screen, MenuScreen) else None
         if menu is None:
             return
-        if not items:
+        if not items and mode != MODE_UPDATES:
             self.pop_screen()
             self._refresh_current_screen()
             return
@@ -811,7 +754,55 @@ class RecoveryAppCore:
             )
         picker.set_rows(rows)
 
-    # -- package install with progress --------------------------------------
+    # -- progress and results -----------------------------------------------
+
+    def _progress_on(
+        self,
+        menu: MenuScreen,
+        *,
+        hint: str = "",
+        cancel_event: threading.Event | None = None,
+        on_success: Callable[[], MenuScreen | None] | Callable[[], None] | None = None,
+    ) -> ProgressCallback:
+        """A callback that shows work on ``menu``, then its result in a popup.
+
+        ``on_success`` runs before a successful result is shown, and may return
+        another menu to show it on.
+        """
+
+        def progress(
+            title: str,
+            frac: float,
+            status: str,
+            done: bool,
+            *,
+            cancellable: bool = False,
+            output: Sequence[str] = (),
+        ) -> None:
+            if done and title == CANCELLED:
+                menu.clear_progress()
+            elif done:
+                shown_on = on_success() if on_success is not None and frac >= 1.0 else None
+                details = Target("Details", lambda: self._show_output(output)) if output else None
+                (shown_on or menu).show_result(title, status, details)
+            else:
+                can_cancel = (
+                    cancellable and cancel_event is not None and not cancel_event.is_set()
+                )
+                on_cancel = cancel_event.set if can_cancel and cancel_event is not None else None
+                menu.set_progress(
+                    title, frac, status, on_cancel=on_cancel, hint="" if cancellable else hint
+                )
+            self._mark_dirty(None)
+
+        return progress
+
+    def _show_output(self, output: Sequence[str]) -> None:
+        self.push_screen(
+            LogViewScreen(self.grid, list(output), on_back=self.pop_screen, title="Details")
+        )
+
+    # -- package install ----------------------------------------------------
 
     def _pi_stomp_expanded(self) -> bool:
         """True if the pi-stomp source tree has an expanded git repo.
@@ -825,16 +816,18 @@ class RecoveryAppCore:
         """Return ``(short_hash, is_dirty)`` for the pi-stomp source tree."""
         return git_util.local_status(self._paths.pistomp_src_dir)
 
-    def _install_packages(self, packages: list[str]) -> None:
-        screen: Screen | None = self.current_screen()
-        menu: MenuScreen | None = screen if isinstance(screen, MenuScreen) else None
+    def _install_packages(self, menu: MenuScreen, packages: list[str]) -> None:
+        cancel_event = threading.Event()
 
-        def progress(title: str, frac: float, status: str, done: bool) -> None:
-            if menu is not None:
-                menu.set_progress(title, frac, status, done=done)
-                self._mark_dirty(None)
+        def on_success() -> MenuScreen | None:
+            self.pop_screen()
+            screen = self.current_screen()
+            return screen if isinstance(screen, MenuScreen) else None
 
-        self._backends.data.install_packages(packages, progress)
+        progress = self._progress_on(
+            menu, hint=_POWER_WARNING, cancel_event=cancel_event, on_success=on_success
+        )
+        self._backends.data.install_packages(packages, progress, cancel_event)
 
     # -- service restarts ---------------------------------------------------
 
@@ -847,7 +840,7 @@ class RecoveryAppCore:
         menu = self.current_screen()
         if not isinstance(menu, MenuScreen):
             return
-        menu.set_progress(f"Restarting {label}...", 0.0, f"Restarting {label}...", False)
+        menu.set_progress(f"Restarting {label}...", 0.0, "")
         self._mark_dirty(None)
 
         def _run() -> None:
@@ -856,7 +849,7 @@ class RecoveryAppCore:
             if info.failed_service:
                 self._push_restart_result(label, service_names, restart_fn, info)
             else:
-                menu.set_progress(f"{label} restarted OK.", 1.0, "", done=True)
+                menu.show_result(f"{label} restarted OK.")
             self._mark_dirty(None)
 
         threading.Thread(target=_run, daemon=True).start()

@@ -13,6 +13,15 @@ class Action:
     confirm: str | None = None
 
 
+@dataclass(frozen=True)
+class PackageUpdate:
+    """An update on offer. ``old_version`` is "" for a package this pedal doesn't have."""
+
+    name: str
+    old_version: str
+    new_version: str
+
+
 @dataclass
 class Item:
     name: str
@@ -20,6 +29,7 @@ class Item:
     dirty: bool
     right: str
     actions: list[Action]
+    update: PackageUpdate | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +63,10 @@ class Row:
     ``separator=True`` renders the row dimmed and skips it during navigation.
     ``right_color`` is a key into :data:`pistomp_recovery.ui.colors.COLORS`
     used to render the right badge (defaults to ``"accent"``).
+
+    ``selectable=True`` makes a row of text a navigation stop; rows after it with
+    ``continues=True`` belong to the same stop. ``spans`` are pieces of text in
+    their own colours, right-aligned after a ``prefix`` and left-aligned without.
     """
 
     targets: tuple[Target, ...] = field(default_factory=tuple)
@@ -61,12 +75,6 @@ class Row:
     separator: bool = False
     selectable: bool = False
     right_color: ColorName = "accent"
-
-
-@dataclass
-class PackageUpdate:
-    """A pending package update returned by a data backend."""
-
-    name: str
-    old_version: str
-    new_version: str
+    prefix_color: ColorName = "text"
+    spans: tuple[tuple[str, ColorName], ...] = ()
+    continues: bool = False

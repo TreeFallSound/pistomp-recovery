@@ -1,0 +1,32 @@
+amidithru/trixie-unstable 1.0-3+snap202612231701 arm64 [upgradable from: 1.0-2]
+browsepy/trixie,now 0.5.6-2 arm64 [installed]
+cabsim-lv2/trixie,now 1.1.1-5 arm64 [installed]
+ffmpeg-pistomp/trixie,now 7.1.1-2 arm64 [installed]
+fluidsynth-headless/trixie 2.5.2-3 arm64 [upgradable from: 2.5.2-2]
+helm-pistomp/trixie 1.0.0-1 arm64
+hylia/trixie,now 1.0-2 arm64 [installed]
+jack-capture/trixie,now 0.9.73-2 arm64 [installed]
+jack2-pistomp/trixie-testing 1.9.22-10~pre3 arm64 [upgradable from: 1.9.22-8]
+jackbridge/trixie-testing 1.0-6~pre1 arm64 [upgradable from: 1.0-5]
+lcd-splash/trixie 1.0-25 arm64 [upgradable from: 1.0-21]
+lg-pistomp/trixie,now 0.2.2-5 arm64 [installed]
+libfluidsynth2-compat/trixie 2.3.4-4 arm64 [upgradable from: 2.3.4-3]
+libzita-convolver4/trixie 4.0.3-2+b2 arm64
+mod-host-pistomp/trixie 0.10.6-10 arm64 [upgradable from: 0.10.6-7]
+mod-midi-merger/trixie,now 1.0-5 arm64 [installed]
+mod-ttymidi/trixie 1.0-5 arm64 [upgradable from: 1.0-3]
+mod-ui/trixie-unstable 3.1-1+snap202612221508 arm64 [upgradable from: 3.0-16]
+pi-stomp/trixie-unstable 3.4.2-0+snap202612252050 arm64 [upgradable from: 3.3.3-0]
+pistomp-audio/trixie-testing 1.1.0-5~pre2 arm64 [upgradable from: 1.1.0-3]
+pistomp-bluetooth/trixie 1.0.0-4 arm64
+pistomp-memory/trixie 1.0.0-1 arm64
+pistomp-recovery/trixie-unstable 0.1.0-41+snap202612241456 arm64 [upgradable from: 0.1.0-34]
+pistomp-usb-automount/trixie 1.0.0-3 arm64 [upgradable from: 1.0.0-2]
+pistomp-wifi/trixie 1.0.0-4 arm64 [upgradable from: 1.0.0-2]
+rpi-preseed/trixie,now 0.1.0-pistomp3 all [installed]
+sfizz-pistomp/trixie,now 1.2.3-9 arm64 [installed]
+temper-pistomp/trixie 1.0.0-1 arm64
+touchosc2midi/trixie 1.0-5 arm64 [upgradable from: 1.0-4]
+veja-1960-cab-lv2/trixie,now 1.0-2 arm64 [installed]
+veja-bass-cab-lv2/trixie,now 1.0-2 arm64 [installed]
+ratatouille-lv2/trixie-testing 0.9.12-1~pre1 arm64

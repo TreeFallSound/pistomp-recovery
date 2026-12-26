@@ -79,7 +79,9 @@ def test_restricted_update_keeps_other_sources_indexes(
     assert manager.AptManager(paths).sync_db_restricted(lambda _: None, threading.Event())
 
     [cmd] = commands
-    assert cmd[:3] == ["sudo", "apt-get", "update"]
+    assert cmd[0] == "sudo" and "update" in cmd
+    # apt exits 0 by default when it can't reach a server.
+    assert "APT::Update::Error-Mode=any" in cmd
     assert "APT::Get::List-Cleanup=0" in cmd
     assert any(arg.startswith("Dir::Etc::SourceParts=") for arg in cmd)
 

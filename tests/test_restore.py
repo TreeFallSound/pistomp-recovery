@@ -123,6 +123,19 @@ def test_removes_a_new_package_only_if_it_is_broken(
     assert dpkg.removed == ["broken"]
 
 
+def test_keeps_a_package_that_was_already_broken(
+    paths: DevicePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dpkg = _use(
+        monkeypatch,
+        _Dpkg({"pi-stomp": ("iF", "2")}, "Conf pi-stomp (2 pistomp:trixie [arm64])\n"),
+    )
+    manager = AptManager(paths)
+
+    assert manager.restore(manager.versions_before(["pi-stomp"])) == ("pi-stomp",)
+    assert dpkg.removed == []
+
+
 @pytest.mark.parametrize(
     ("failed", "message"),
     [

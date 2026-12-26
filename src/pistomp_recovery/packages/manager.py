@@ -209,7 +209,7 @@ class PackageManager(Protocol):
         """Installed version of every package that installing ``names`` would touch.
 
         Taken before an install, for :meth:`restore`. New packages are
-        "not-installed".
+        "not-installed", and ones already broken are "half-installed".
         """
         ...
 
@@ -603,7 +603,10 @@ class AptManager:
             env={**os.environ, "LANG": "C", "LC_ALL": "C"},
         )
         planned = {m[1] for m in map(_PLANNED_LINE.match, result.stdout.splitlines()) if m}
-        return self.list_installed(tuple(sorted({*names, *planned})))
+        before = self.list_installed(tuple(sorted({*names, *planned})))
+        # Already broken is not new: restore() removes new packages that fail.
+        before.update(dict.fromkeys(self._half_installed(tuple(before)), "half-installed"))
+        return before
 
     def restore(self, before: dict[str, str]) -> tuple[str, ...]:
         names = tuple(before)

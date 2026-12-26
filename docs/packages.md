@@ -19,7 +19,7 @@ Download, install, then restart the services that `PACKAGE_SERVICES` lists for t
 
 If the download fails, `install_packages()` runs a full `apt-get update` and tries once more. The refresh above never fetches the Debian indexes, and recovery before 0.1.0-38 deleted them, so without this a package with a new Debian dependency can never install.
 
-**If the install fails, the old versions come back.** `versions_before()` asks apt which packages the install will touch and notes their versions. `restore()` then reinstalls exactly those from the `.deb`s already on the pedal, in `/opt/pistomp/factory-debs` or apt's cache, so it works offline. It removes a new package that never finished installing, because that would fail every later apt run. A version with no saved copy can't be restored, and the screen says so. That mostly means a package someone installed by hand from a file.
+**If the install fails, the old versions come back.** `versions_before()` asks apt which packages the install will touch and notes their versions. `restore()` then reinstalls exactly those from the `.deb`s already on the pedal, in `/opt/pistomp/factory-debs` or apt's cache, so it works offline. It removes a new package that never finished installing, because that would fail every later apt run. A package that was already half-installed before the update is not new, and is never removed. A version with no saved copy can't be restored, and the screen says so. That mostly means a package someone installed by hand from a file.
 
 Restoring uses `dpkg -i`, not apt. apt refuses to work while dependencies are unmet, which is how a failed install leaves them. `dpkg-repack` is not an option: it needs up to 260 MB for `pi-stomp`, and the image has no Debian index to install it from.
 

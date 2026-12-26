@@ -23,7 +23,7 @@ Nearly everything is a `MenuScreen` with a list of `Row`s, each holding zero or 
 - **Every menu has a header icon**: back, or exit on the main menu. That is how a player leaves. A long press is not a way back, except in the log view.
 - **After an action, refresh in place** with a `reload_callback`. A list that is now empty closes itself.
 
-A menu is in one of four states: `LIST`, `CONFIRM`, `PROGRESS` (a bar, then a click to continue) or `TAIL` (live command output that can be cancelled). `set_progress()` and `set_tail()` enter the last two.
+A menu is in one of four states: `LIST`, `CONFIRM`, `PROGRESS` (a bar, then a click to continue) or `TAIL` (live command output that can be cancelled). `set_progress()` and `set_tail()` enter the last two. For short work that needs no bar, `open_busy()` shows a box with no button; end it with `close_dialog()`, or with `open_notice()` for a result with OK.
 
 Tweak knobs scroll long text sideways.
 

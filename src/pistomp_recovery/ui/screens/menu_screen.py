@@ -280,19 +280,30 @@ class MenuScreen(Screen):
     def _open_confirm(self, target: Target, text: str) -> None:
         self._state = "CONFIRM"
         self._confirm_dialog = ConfirmDialog(
-            text, lambda: self._do_confirm(target), self._cancel_confirm
+            text, lambda: self._do_confirm(target), self.close_dialog
         )
 
     def _open_info(self, target: Target, text: str) -> None:
         self._state = "CONFIRM"
         self._confirm_dialog = ConfirmDialog(text, lambda: self._do_confirm(target), None)
 
+    def open_busy(self, text: str) -> None:
+        """Show ``text`` in a popup that stays until :meth:`close_dialog` or
+        :meth:`open_notice`, ignoring input."""
+        self._confirm_dialog = ConfirmDialog(text, None, None)
+        self._state = "CONFIRM"
+
+    def open_notice(self, text: str) -> None:
+        """Show ``text`` in a popup with an OK button."""
+        self._confirm_dialog = ConfirmDialog(text, self.close_dialog, None)
+        self._state = "CONFIRM"
+
     def _do_confirm(self, target: Target) -> None:
         self._state = "LIST"
         self._confirm_dialog = None
         target.on_select()
 
-    def _cancel_confirm(self) -> None:
+    def close_dialog(self) -> None:
         self._state = "LIST"
         self._confirm_dialog = None
 

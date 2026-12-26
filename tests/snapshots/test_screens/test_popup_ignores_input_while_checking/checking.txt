@@ -1,0 +1,23 @@
+ Recovery and Updates            ♫ Exit
+ Restart Jack
+ Restart MOD
+ ---
+ Updates
+ Chann╔═════════════════════════╗
+ Audio║   Checking installed    ║
+ Reset║        files...         ║
+ Reset╚═════════════════════════╝
+ Factor
+ ---
+ Reboot
+ Power Off
+
+
+
+@0 0-39=title_fg/title_bg
+@3 1-3=disabled/bg
+@6 33=shadow/shadow
+@7 0-5=sel_fg/sel_bg 33=shadow/shadow
+@8 33=shadow/shadow
+@9 7-33=shadow/shadow
+@10 1-3=disabled/bg

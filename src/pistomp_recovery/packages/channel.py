@@ -9,12 +9,15 @@ suite below it:
   unstable  + pistomp-unstable.list             trixie-unstable
 
 apt never downgrades on its own, so leaving a channel also means reinstalling
-every package whose installed version the new channel does not offer.
+every package whose installed version the new channel does not offer. Files
+copied over a package (deploy.sh) leave its version alone, so modified packages
+are reinstalled too.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -93,8 +96,14 @@ class RevertPlan:
     stranded: tuple[str, ...] = ()
 
 
-def plan_revert(installed: dict[str, str], offered: dict[str, set[str]]) -> RevertPlan:
-    """Which installed packages sit above everything the channel offers."""
+def plan_revert(
+    installed: dict[str, str],
+    offered: dict[str, set[str]],
+    modified: Collection[str] = (),
+) -> RevertPlan:
+    """Which installed packages sit above everything the channel offers, or are
+    in ``modified``: their files no longer match the version dpkg records.
+    """
     reinstall: dict[str, str] = {}
     stranded: list[str] = []
     for name, version in sorted(installed.items()):
@@ -105,8 +114,10 @@ def plan_revert(installed: dict[str, str], offered: dict[str, set[str]]) -> Reve
             stranded.append(name)
             continue
         if version in versions:
+            if name in modified:
+                reinstall[name] = version
             continue
         best = debversion.highest(versions)
-        if debversion.compare(version, best) > 0:
+        if name in modified or debversion.compare(version, best) > 0:
             reinstall[name] = best
     return RevertPlan(reinstall, tuple(stranded))

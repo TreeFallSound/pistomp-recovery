@@ -52,4 +52,4 @@ Our unit has `Conflicts=mod-ala-pi-stomp.service mod-ui.service`, so starting re
 
 `run()` polls input, passes events to the top screen, draws the dirty region and sleeps 30 ms. Screens return the boxes they changed; the core merges them and pushes once per pass. `_mark_dirty(None)` redraws everything.
 
-Package installs, apt refreshes, channel switches and restarts run on daemon threads. They call `set_progress()`, `append_tail()` or `set_rows()` on a menu and then `_mark_dirty(None)`. They never draw. Rollbacks run on the main loop, so the screen freezes until one finishes.
+Package installs and checks, apt refreshes, channel switches and restarts run on daemon threads. They call `set_progress()`, `append_tail()` or `set_rows()` on a menu and then `_mark_dirty(None)`. They never draw. Rollbacks run on the main loop, so the screen freezes until one finishes.

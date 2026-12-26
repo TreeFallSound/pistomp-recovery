@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -124,6 +125,41 @@ def test_plan_revert_picks_highest_offered_and_leaves_older_installs() -> None:
     # b is merely behind: that is an update, not a revert.
     assert plan.reinstall == {"a": "2.0-1~pre1"}
     assert plan.stranded == ()
+
+
+def test_plan_revert_reinstalls_modified_packages() -> None:
+    plan = plan_revert(
+        installed={"same": "1.0-1", "behind": "1.0-1", "newer": "2.0-1", "gone": "1.0-1"},
+        offered={"same": {"1.0-1", "1.0-2"}, "behind": {"1.0-2"}, "newer": {"1.0-1"}},
+        modified={"same", "behind", "newer", "gone"},
+    )
+    assert plan.reinstall == {"same": "1.0-1", "behind": "1.0-2", "newer": "1.0-1"}
+    assert plan.stranded == ("gone",)
+
+
+@pytest.mark.parametrize(
+    ("line", "modified"),
+    [
+        ("??5??????   /opt/pistomp/pi-stomp/modalapistomp.py", True),
+        ("missing     /lib/systemd/system/mod-ala-pi-stomp.service", True),
+        ("??5?????? c /etc/modprobe.d/rpi-brcmfmac.conf", False),
+        ("missing   c /etc/modprobe.d/rpi-brcmfmac.conf", False),
+        ("??5??????   /opt/pistomp/venvs/pi-stomp/bin/f2py", False),
+        ("missing     /opt/pistomp/venvs/mod-ui/lib/python3.11/__pycache__/six.pyc", False),
+        ("missing     /opt/pistomp/venvs/mod-ui/lib/python3.11/__pycache__", False),
+        ("missing     /usr/share/man/man1/jackd.1.gz", False),
+        ("", False),
+    ],
+)
+def test_verify_ignores_drift_every_device_has(
+    line: str, modified: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        out = line if args[0] == "dpkg" else "pi-stomp\tii \t1.0-1\n"
+        return subprocess.CompletedProcess(args, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert AptManager().verify_packages(("pi-stomp",)) == (("pi-stomp",) if modified else ())
 
 
 def _suite(lists: Path, suite: str, origin: str, packages: dict[str, str]) -> None:

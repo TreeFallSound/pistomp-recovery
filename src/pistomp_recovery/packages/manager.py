@@ -437,6 +437,25 @@ class PacmanManager:
         return tuple(dirty)
 
 
+# "??5?????? c /etc/foo" or "missing     /usr/bin/foo"; "c" marks a conffile.
+_VERIFY_LINE = re.compile(r"^(?:missing|\S{9,})\s+(?:(?P<attr>[a-z]) )?(?P<path>/.*)$")
+
+# Packaged files that differ on every healthy device: postinst rewrites venv
+# shebangs, Python rewrites its caches, and the image build strips the rest.
+_EXPECTED_DRIFT = re.compile(
+    r"^/opt/pistomp/venvs/[^/]+/bin/|/__pycache__(?:/|$)|^/usr/share/(?:doc|man|locale)/"
+)
+
+
+def _is_modified_file(line: str) -> bool:
+    """True if a ``dpkg --verify`` line reports drift a reinstall should undo.
+
+    Conffiles are the user's to edit, and a reinstall keeps them.
+    """
+    m = _VERIFY_LINE.match(line)
+    return m is not None and m["attr"] != "c" and not _EXPECTED_DRIFT.search(m["path"])
+
+
 class AptManager:
     """PackageManager backed by apt/dpkg (Debian, Raspbian, Ubuntu)."""
 
@@ -503,8 +522,9 @@ class AptManager:
     def install_exact(
         self, versions: dict[str, str], line_callback: Callable[[str], None]
     ) -> bool:
-        """Install each package at exactly the given version, downgrading as
-        needed, in one transaction so their dependencies on each other hold.
+        """Install each package at exactly the given version, downgrading or
+        reinstalling as needed, in one transaction so their dependencies on
+        each other hold.
         ``--no-remove`` makes apt fail rather than remove anything to get there.
         """
         return _stream(
@@ -515,6 +535,7 @@ class AptManager:
                 "apt-get",
                 "install",
                 "-y",
+                "--reinstall",
                 "--allow-downgrades",
                 "--no-remove",
                 "-o",
@@ -680,7 +701,8 @@ class AptManager:
             result: subprocess.CompletedProcess[str] = subprocess.run(
                 ["dpkg", "--verify", name], capture_output=True, text=True, check=False
             )
-            if result.returncode != 0:
+            # dpkg --verify exits 0 even when files differ.
+            if any(_is_modified_file(line) for line in result.stdout.splitlines()):
                 dirty.append(name)
         return tuple(dirty)
 

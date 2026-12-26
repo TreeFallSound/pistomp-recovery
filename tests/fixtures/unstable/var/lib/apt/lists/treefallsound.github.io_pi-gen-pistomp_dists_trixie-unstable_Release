@@ -1,0 +1,20 @@
+Origin: pistomp
+Label: pistomp
+Suite: trixie-unstable
+Codename: trixie-unstable
+Date: Sat, 26 Dec 2026 14:20:05 UTC
+Architectures: arm64
+Components: main
+Description: pi-Stomp custom packages (main HEAD snapshots)
+MD5Sum:
+ e4072b470cb6de5947d40c72ba88a1a8 3957 main/binary-arm64/Packages
+ 9cc0fe6283a12ffdefd86821f7640379 1810 main/binary-arm64/Packages.gz
+ 39caae512b30cb196839b763a65d1958 152 main/binary-arm64/Release
+SHA1:
+ 9861ffd25e4eea2ad699d3a732ff72c9a84ed246 3957 main/binary-arm64/Packages
+ f908bbb2e6e07cb0bc3eccf7873e6611b0138bd4 1810 main/binary-arm64/Packages.gz
+ 8792eb8acd3d9fe1d1c1ad3efd4cdfdd521cd5b2 152 main/binary-arm64/Release
+SHA256:
+ 4978169b4dcaf9f81618eb71a22c2f6b5000b62ad9ed97de737f3d7b1665e6e5 3957 main/binary-arm64/Packages
+ 05e5938c70e526a41271e75ef1f12900ae271a954a383dcc4a35d566a92320a5 1810 main/binary-arm64/Packages.gz
+ 58a5a91507c4a791b66dcb7e6c7b8ce1c4f26723af84ff26d733775cf1c6b6a7 152 main/binary-arm64/Release

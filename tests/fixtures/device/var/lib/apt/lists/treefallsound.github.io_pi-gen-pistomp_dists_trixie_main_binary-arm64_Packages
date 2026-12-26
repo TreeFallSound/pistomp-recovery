@@ -1,18 +1,21 @@
 Package: amidithru
-Version: 1.0-2
+Version: 1.0-3
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
-Installed-Size: 116
+Installed-Size: 121
 Depends: libasound2t64 (>= 1.0.16), libc6 (>= 2.34), libasound2
 Priority: optional
 Section: sound
-Filename: pool/main/a/amidithru/amidithru_1.0-2_arm64.deb
-Size: 11576
-SHA256: 1dcfd9829786c0039e6d29b3dab2155662377e31e691d51f86d49135f63f8ac7
-SHA1: bd06d9ba22aeb1d03c8f34c0aac46f234344975c
-MD5sum: 6040f05b460c6b4774e5e27c028a622b
+Filename: pool/main/a/amidithru/amidithru_1.0-3_arm64.deb
+Size: 12448
+SHA256: 20353b5e32f4b20538037c523d52aad5689b3a3cad81dd583068bb3c8b6739cc
+SHA1: 1a147b09381281ef9c43d2898d1c4adcb12fb715
+MD5sum: 4306356adfb2840f4325a00b527aa7a2
 Description: ALSA MIDI thru tool
  A simple ALSA MIDI thru utility that routes MIDI input to output.
+Pistomp-Inputs: ca9da1dc0779de54
+Pistomp-Source-Commit: 6b0d68a574c086f451e3e8048348edde2b976301
+Pistomp-Upstream-Commit: e4b2527d0a297ee2abec762bac2613ead004d829
 
 Package: browsepy
 Version: 0.5.6-2
@@ -73,7 +76,7 @@ Description: Minimal ffmpeg build for pi-Stomp
  dependencies.
 
 Package: fluidsynth-headless
-Version: 2.5.2-2
+Version: 2.5.2-3
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
 Installed-Size: 815
@@ -83,17 +86,42 @@ Replaces: libfluidsynth3
 Provides: libfluidsynth3
 Priority: optional
 Section: sound
-Filename: pool/main/f/fluidsynth-headless/fluidsynth-headless_2.5.2-2_arm64.deb
-Size: 242564
-SHA256: cfe2b75ea5818b8c4e1e28a2750f188bfb03f4f39cc7c99b503b6dfb6ee4b1ea
-SHA1: f6d1456315eecd371c7343add57339490721cefd
-MD5sum: 656dc20f21c64b8f7e2dc10c880e43d0
+Filename: pool/main/f/fluidsynth-headless/fluidsynth-headless_2.5.2-3_arm64.deb
+Size: 242640
+SHA256: e7c684a252e55a97ad1a43bd43ffef63912e1110a5104ee57870fe1efd779c0e
+SHA1: 70da35f8816c211796ebfe56e626a0e7c7d8fdf0
+MD5sum: 36978802da152d80029ff06911934463
 Description: FluidSynth CLI + headless shared library
  A headless build of FluidSynth with only JACK and ALSA audio
  support (no PulseAudio, no PortAudio, no SDL3).  Ships both the
  fluidsynth CLI binary and libfluidsynth.so.3, replacing the
  Debian Trixie libfluidsynth3 package to avoid its SDL/PulseAudio
  dependencies.
+Pistomp-Inputs: be33e32cfd0f788d
+Pistomp-Source-Commit: 81f0ee6e561645a6f765344572d28e21d3f94b63
+
+Package: helm-pistomp
+Version: 1.0.0-1
+Architecture: arm64
+Maintainer: pistomp <pistomp@example.com>
+Installed-Size: 12749
+Depends: libasound2t64 (>= 1.0.16), libc6 (>= 2.40), libfreetype6 (>= 2.2.1), libgcc-s1 (>= 3.0), libstdc++6 (>= 14), libx11-6, libxext6
+Conflicts: helm
+Replaces: helm
+Homepage: https://tytel.org/helm
+Priority: optional
+Section: sound
+Filename: pool/main/h/helm-pistomp/helm-pistomp_1.0.0-1_arm64.deb
+Size: 2145864
+SHA256: b2e668b088f07380f1836f717a390c30c5cdc98796db77993bb32f0c5ad0502c
+SHA1: 6854ea1d9dc67651b92c45bf99c265d9d9092193
+MD5sum: 7c26ea2388adc1a478d52e863b34eadd
+Description: Helm polyphonic synthesizer, headless LV2 build
+ DSP-only LV2 build of Matt Tytel's Helm for pi-Stomp: no editor and no
+ OpenGL dependency. MOD UI included.
+Pistomp-Inputs: 75c720494ea2479f
+Pistomp-Source-Commit: 755a54e6aa34fb6965f92adf5df1b0c2fb552634
+Pistomp-Upstream-Commit: 588c5f0be9fdc6f6b94fed3e362c0cdf251dab4d
 
 Package: hylia
 Version: 1.0-2
@@ -171,24 +199,24 @@ Description: netJACK2 client for DAW recording over Ethernet
  starts/stops it via systemctl.
 
 Package: lcd-splash
-Version: 1.0-23
+Version: 1.0-25
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
 Depends: lg-pistomp
 Priority: optional
 Section: misc
-Filename: pool/main/l/lcd-splash/lcd-splash_1.0-23_arm64.deb
-Size: 41640
-SHA256: 7d01eb77d3c343694d67737664f16b58a240b93a11ddb2a5ed2d3e9c62abd1b8
-SHA1: 5dd4426b07ed3db28ab09953eec378e15d109ba4
-MD5sum: 696e9334b08dbd5d5488b263f27a3801
+Filename: pool/main/l/lcd-splash/lcd-splash_1.0-25_arm64.deb
+Size: 42724
+SHA256: 0352fedeef1d1eb01d58e8057eae7954f1a5da1635183e7dbf5fce6f32504111
+SHA1: 59a5eb21b898a857e9bca0cbc03881c88096a940
+MD5sum: 76c62c64f805dd8dc36468d5c774aa2b
 Description: Fast ILI9341 LCD boot splash for pi-Stomp
  Drives the 320x240 SPI LCD directly (spidev + lgpio) with no
  Python/interpreter overhead. Draws the boot story (stages, elapsed
  times, failures) from an event log in /run/lcd-splash, and the
  shutdown, reboot, power-off and fatal screens.
-Pistomp-Inputs: c523b715ac06dfa8
-Pistomp-Source-Commit: 4ed0886cca927ada7a844614d5e4aad29adab4eb
+Pistomp-Inputs: 876e96823a2cc481
+Pistomp-Source-Commit: 62956393556b981e32fcd4dff0412e0d8396dc63
 
 Package: lg-pistomp
 Version: 0.2.2-5
@@ -211,43 +239,69 @@ Description: Linux C library and Python bindings for GPIO (lgpio/rgpio)
  on Raspberry Pi. Built from joan2937/lg v0.2.2.
 
 Package: libfluidsynth2-compat
-Version: 2.3.4-3
+Version: 2.3.4-4
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
 Depends: fluidsynth-headless
 Priority: optional
 Section: libs
-Filename: pool/main/libf/libfluidsynth2-compat/libfluidsynth2-compat_2.3.4-3_arm64.deb
-Size: 1092
-SHA256: 95edf0011f5fd0607675a4a33897d86392be6e42390055a2e9045fb29b127ff1
-SHA1: 4a2a875a35146a16f763743c0a6971814fc3ad6f
-MD5sum: 84ab0db17574449b7da75c101db61543
+Filename: pool/main/libf/libfluidsynth2-compat/libfluidsynth2-compat_2.3.4-4_arm64.deb
+Size: 1164
+SHA256: 0504e6067e19f069e69ba235fe7a902f30bc7195abb0c4ccaaeba8c42e995194
+SHA1: 8f0683a116f2855b9bb4f9dae67dc6148f768d2b
+MD5sum: 6413873d2919ee939668edf2663787aa
 Description: FluidSynth .so.2 compatibility shim for prebuilt LV2 plugins
  Creates a libfluidsynth.so.2 symlink pointing to the real .so.3 library
  (shipped by fluidsynth-headless) so that prebuilt LV2 plugins compiled
  against libfluidsynth.so.2 can load on Trixie.
+Pistomp-Inputs: 412dd6fc149a98f6
+Pistomp-Source-Commit: 81f0ee6e561645a6f765344572d28e21d3f94b63
+
+Package: libzita-convolver4
+Source: zita-convolver (4.0.3-2)
+Version: 4.0.3-2+b2
+Architecture: arm64
+Maintainer: Debian Multimedia Maintainers <debian-multimedia@lists.debian.org>
+Installed-Size: 87
+Depends: libc6 (>= 2.34), libfftw3-single3 (>= 3.3.10), libgcc-s1 (>= 3.0), libstdc++6 (>= 5)
+Multi-Arch: same
+Homepage: https://kokkinizita.linuxaudio.org/linuxaudio/
+Priority: optional
+Section: libs
+Filename: pool/main/z/zita-convolver/libzita-convolver4_4.0.3-2+b2_arm64.deb
+Size: 15808
+SHA256: 07e110ce9b5c0a5ef27fe32759bb8e85ae7a27a88ce13f6b549baee986cc39e7
+SHA1: 0fa4a3aea7f4e3d6238bbb9cfaa11cde4317a59e
+MD5sum: 61929d73758f226e0b9c504a11151a6a
+Description: C++ library implementing a real-time convolution matrix
+ Zita convolver is a C++ library implementing a real-time
+ convolution matrix for up to 64 inputs and outputs. It
+ uses multiple partition sizes to provide both low delay
+ and efficient CPU use.
+ .
+ This package contains the shared library for libzita-convolver.
 
 Package: mod-host-pistomp
-Version: 0.10.6-9
+Version: 0.10.6-10
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
 Installed-Size: 935
-Depends: libc6 (>= 2.38), libfftw3-double3 (>= 3.3.10), libfftw3-single3 (>= 3.3.10), libgcc-s1 (>= 3.0), libjack-jackd2-0 (>= 1.9.10+20150825) | libjack-0.125, liblilv-0-0 (>= 0.22.0~dfsg0), libreadline8t64 (>= 6.0), libstdc++6 (>= 14), libserd-0-0, liblo7, libreadline8, hylia
+Depends: libc6 (>= 2.38), libfftw3-double3 (>= 3.3.10), libfftw3-single3 (>= 3.3.10), libgcc-s1 (>= 3.0), libjack-jackd2-0 (>= 1.9.10+20150825) | libjack-0.125, liblilv-0-0 (>= 0.22.0~dfsg0), libreadline8t64 (>= 6.0), libstdc++6 (>= 14), libserd-0-0, liblo7, libreadline8, hylia, libzita-convolver4
 Conflicts: mod-host
 Replaces: mod-host
 Provides: mod-host
 Priority: optional
 Section: sound
-Filename: pool/main/m/mod-host-pistomp/mod-host-pistomp_0.10.6-9_arm64.deb
-Size: 172600
-SHA256: 8c666e5f8acbf95c0ad83ad1f8dba3ebe131533dc801dc791acf7c7749bb1d2f
-SHA1: cabd1b7468e63219dae7aa060b1094a6909142bb
-MD5sum: 5d29c935f16d88c2ceb66364f256a5f2
+Filename: pool/main/m/mod-host-pistomp/mod-host-pistomp_0.10.6-10_arm64.deb
+Size: 172496
+SHA256: 97a72f36208939399cedd20085837a9001bd3b83e480baad3310ddd13088182c
+SHA1: a902fdb5b8bdfd957d2da90666a831296f190fe0
+MD5sum: 5e192f85985f0ecd69e976472ba16e69
 Description: MOD Host — LV2 plugin host for JACK (pi-Stomp fork)
  Forked from moddevices/mod-host with the fix/effect-drain-midi branch
  for proper MIDI effect drain on pedalboard changes.
-Pistomp-Inputs: 029cef90f1ecea91
-Pistomp-Source-Commit: 4ed0886cca927ada7a844614d5e4aad29adab4eb
+Pistomp-Inputs: b388d0034c761406
+Pistomp-Source-Commit: b56c25ee2c637906facf841c8225bc1b91b61025
 Pistomp-Upstream-Commit: 45abf7a031019b8fb164fc46530e2b871df40cea
 
 Package: mod-midi-merger
@@ -268,20 +322,23 @@ Description: MOD MIDI Merger — merge multiple MIDI inputs into one JACK port
  JACK MIDI output port.
 
 Package: mod-ttymidi
-Version: 1.0-4
+Version: 1.0-5
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
-Installed-Size: 151
+Installed-Size: 152
 Depends: libc6 (>= 2.34), libjack-jackd2-0 (>= 1.9.10+20150825) | libjack-0.125
 Priority: optional
 Section: sound
-Filename: pool/main/m/mod-ttymidi/mod-ttymidi_1.0-4_arm64.deb
-Size: 9816
-SHA256: 3411b7ae90ff38ea3c3f461f34f2ad83cc7b15db37b5bd190ee65a2e5bbf08b5
-SHA1: 2cf728f757ee5f0360800cf776d39c24bb5d9ac4
-MD5sum: d7bd7618ee36b66b5b4f66146ba7309c
+Filename: pool/main/m/mod-ttymidi/mod-ttymidi_1.0-5_arm64.deb
+Size: 10436
+SHA256: 5266276cf13e5569613bf7f977b00ca1d3880cf04e0cbdd2c733ba378fa0337d
+SHA1: 4908ec47dad567a42ddf5ffb3d702b283d36cbc8
+MD5sum: e65407661c5db077a5577b001e032ce4
 Description: MOD ttymidi — serial MIDI bridge
  A simple serial port to ALSA/JACK MIDI bridge, part of the MOD ecosystem.
+Pistomp-Inputs: bc77043a586a80bc
+Pistomp-Source-Commit: 6b0d68a574c086f451e3e8048348edde2b976301
+Pistomp-Upstream-Commit: 512edcc6aab390bdd3627cea005861211cd29d67
 
 Package: mod-ui
 Version: 3.1-1
@@ -305,18 +362,18 @@ Pistomp-Source-Commit: f3b4824fcab473a445843ba6caed8918d3b4f320
 Pistomp-Upstream-Commit: 1d614ea3b7d48ddb1a6efeec8b2352be55b547ce
 
 Package: pi-stomp
-Version: 3.4.1-0
+Version: 3.4.2-0
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
-Installed-Size: 169777
+Installed-Size: 170447
 Depends: python3, lg-pistomp, mod-host-pistomp, mod-ui, mod-midi-merger, mod-ttymidi, amidithru, jack2-pistomp, hylia, sfizz-pistomp, lcd-splash (>= 1.0-23~pre5), jack-capture, pistomp-audio (>= 1.1.0-1), pistomp-bluetooth (>= 1.0.0-3)
 Priority: optional
 Section: sound
-Filename: pool/main/p/pi-stomp/pi-stomp_3.4.1-0_arm64.deb
-Size: 33926836
-SHA256: ab07333bda2b2eca36c39b114f01904ee1eedd75d64b1a4ebc5f1926a235db64
-SHA1: a0a043a1bcd355f80448e61c083ed2c3a178ff2d
-MD5sum: 648ac7e065cf8957c0723daac3b70799
+Filename: pool/main/p/pi-stomp/pi-stomp_3.4.2-0_arm64.deb
+Size: 34037940
+SHA256: 27577d0433776a3c11693ab48cd745c27a9303cde82a97fe0f12f7d30a8391a1
+SHA1: 86257c6048387027d2bd876941beb0a1d520cf5f
+MD5sum: f3316baad9b5622772808a036b9c0883
 Description: pi-Stomp application — guitar effects pedalboard software
  The pi-Stomp application code, uv-managed venv, and systemd service.
  Installs to /opt/pistomp/pi-stomp/ with a symlink at
@@ -325,9 +382,9 @@ Description: pi-Stomp application — guitar effects pedalboard software
  Ships .git-meta/ (origin URL, branch, built-sha) instead of a .git
  directory. Run util/expand-git.sh on the device to seed a real git repo,
  fetch full history and tags, and enable `git describe --dirty=*`.
-Pistomp-Inputs: 0fc94a4183c79739
-Pistomp-Source-Commit: 4ed0886cca927ada7a844614d5e4aad29adab4eb
-Pistomp-Upstream-Commit: 00df144bf3b03f1810a394388996f6059ee2e601
+Pistomp-Inputs: b9d732066d89e30d
+Pistomp-Source-Commit: 2f548ed695968abc1a1d617c5d3e326b9110ba80
+Pistomp-Upstream-Commit: ca4f3d0c28d76b48c599a0f33c200d1f9bcfaba3
 
 Package: pistomp-audio
 Version: 1.1.0-4
@@ -358,17 +415,17 @@ Pistomp-Inputs: 2c38a286042bc58d
 Pistomp-Source-Commit: 4ed0886cca927ada7a844614d5e4aad29adab4eb
 
 Package: pistomp-bluetooth
-Version: 1.0.0-3
+Version: 1.0.0-4
 Architecture: arm64
 Depends: bluez
 Maintainer: pistomp <pistomp@example.com>
 Priority: optional
 Section: sound
-Filename: pool/main/p/pistomp-bluetooth/pistomp-bluetooth_1.0.0-3_arm64.deb
-Size: 2408
-SHA256: cad3e3c5bf43881463eeba86fe3ae6a2490d404d1c57594c113cd17b6ae0083c
-SHA1: 9b4beb78b442429b3641967ae81db12391d9a820
-MD5sum: 7dd414049419c45e3fa5e2043c1625a5
+Filename: pool/main/p/pistomp-bluetooth/pistomp-bluetooth_1.0.0-4_arm64.deb
+Size: 2480
+SHA256: 5044a405be2c6ba14484697326322cdd899e6f2099281aebdf82f7c747760fd4
+SHA1: 0720fafbce052d885bbe13b47e0d65733951395f
+MD5sum: 15e0b0e20447f46f6d93b68c4f94bd4f
 Description: BLE-MIDI capability for pi-Stomp
  Ships a bluetooth.service drop-in that starts bluetoothd with -E, which is
  what registers bluez's BLE-MIDI GATT profile, and unblocks the rfkill soft
@@ -380,62 +437,93 @@ Description: BLE-MIDI capability for pi-Stomp
  Installing this package does not turn Bluetooth on; the drop-in is inert
  while bluetooth.service is disabled. The pi-Stomp UI owns enable/disable
  and all pairing.
+Pistomp-Inputs: 6ec09c0f9d37f1bd
+Pistomp-Source-Commit: 81f0ee6e561645a6f765344572d28e21d3f94b63
 
-Package: pistomp-recovery
-Version: 0.1.0-40
+Package: pistomp-memory
+Version: 1.0.0-1
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
-Installed-Size: 119712
+Depends: lcd-splash (>= 1.0-23)
+Priority: optional
+Section: admin
+Filename: pool/main/p/pistomp-memory/pistomp-memory_1.0.0-1_arm64.deb
+Size: 3712
+SHA256: a05cce400b4c5be786ca20c0b6d85f594cae39bc5bc88e5cd9c333a320a0c490
+SHA1: 5614e60902d469709d64fc28757cf2e9e987d4c6
+MD5sum: d612c831571ead3a5acccc0cd00298be
+Description: Memory and zram setup for pi-Stomp
+ Ships the pi-Stomp zram swap unit and scripts, disables Raspberry Pi OS's
+ duplicate rpi-swap zram0 setup, keeps zram swap readahead off
+ (vm.page-cluster=0), and holds the LCD and ADC spidev devices open from
+ early boot so their 256 KB transfer buffers are allocated once and reused
+ by every later open. The zram unit starts before JACK so low-RAM Pi models
+ get swap before the audio stack allocates.
+Pistomp-Inputs: f266920ab3415a7a
+Pistomp-Source-Commit: c5e8b9fd716d1bc16da9ef8de78ae0359f29fc33
+
+Package: pistomp-recovery
+Version: 0.1.0-41
+Architecture: arm64
+Maintainer: pistomp <pistomp@example.com>
+Installed-Size: 10162
 Depends: python3, jack2-pistomp, lg-pistomp, libasound2, libfreetype6, pistomp-audio (>= 1.1.0-1)
 Priority: optional
 Section: utils
-Filename: pool/main/p/pistomp-recovery/pistomp-recovery_0.1.0-40_arm64.deb
-Size: 22927764
-SHA256: a8372fc63d41a79d213896a102237e82d9c598daade805f28a6e2654ba913046
-SHA1: 033d092caea39e8e43c5db1239b7e5a0f43eff85
-MD5sum: f325a4cbf621f5f94cec300c75ff0bb6
+Filename: pool/main/p/pistomp-recovery/pistomp-recovery_0.1.0-41_arm64.deb
+Size: 1863168
+SHA256: e324088e7bc77d20fda57a19e4131ddb9bfa3a002c4aa3324a2e1978052a10c0
+SHA1: 8993ddecc98e5e24211ffbd41ee6fae5060a9b80
+MD5sum: 573969bd0eed5f872f37ed4959a0f2a9
 Description: Package update and recovery service for pi-Stomp
  Recovery service that provides LCD-based factory reset, package rollback,
  and OTA update management. Runs as a systemd service triggered on
  mod-ala-pi-stomp failure (3 crashes in 3 minutes).
-Pistomp-Inputs: 110925de8800496a
-Pistomp-Source-Commit: 4c0f876f73f1caed08dc56c2466ef6e933477098
-Pistomp-Upstream-Commit: 1b654b3cb07b7ac1845a1f6153679d7cf5c72a0e
+Pistomp-Inputs: a4ac506d311b46b5
+Pistomp-Source-Commit: 42696a778ecd85b3d32f273baa3490e58dd7146f
+Pistomp-Upstream-Commit: a9228a220829c42347d03094e2b6d52ab7681775
 
 Package: pistomp-usb-automount
-Version: 1.0.0-2
+Version: 1.0.0-3
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
 Priority: optional
 Section: admin
-Filename: pool/main/p/pistomp-usb-automount/pistomp-usb-automount_1.0.0-2_arm64.deb
-Size: 2540
-SHA256: 7d3e0968b0133261dfd3e9764d741e9e95eede3e607b5165d7b3e73a062541b9
-SHA1: 14c0255c95a19e18c77a700a92a99d928739adca
-MD5sum: 8695d575483fa5ae95c56cec42a348c3
+Filename: pool/main/p/pistomp-usb-automount/pistomp-usb-automount_1.0.0-3_arm64.deb
+Size: 2608
+SHA256: 1498f1ecf94c992317348aca209bdd006d9410fb4dc296e5b505263e69673737
+SHA1: 4087b0fd15a0b22fa9bd2451c2dd7d94e6e64851
+MD5sum: cf222b6bc82cab8c62b2418101cb034d
 Description: Lightweight udev-based USB automount for pi-Stomp
  Mounts USB mass-storage partitions under /media/<label> (falling back to
  /media/<kernel-dev>) on insertion, and unmounts them on removal. Replaces
  udisks2/usbmount; used by pi-Stomp to discover USB content storage
  (backups, LV2 plugins, NAM models).
+Pistomp-Inputs: 604887b489013cfb
+Pistomp-Source-Commit: 81f0ee6e561645a6f765344572d28e21d3f94b63
 
 Package: pistomp-wifi
-Version: 1.0.0-2
+Version: 1.0.0-4
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
 Priority: optional
 Section: admin
-Filename: pool/main/p/pistomp-wifi/pistomp-wifi_1.0.0-2_arm64.deb
-Size: 1488
-SHA256: a731f57ec894c4d5541e9d1256b2137602b70e092637c288c1e15fd3c237fd9a
-SHA1: 59dc4f9c81340aa6d4dfd8e745925ba72db6d9cf
-MD5sum: 40d2c3e9a0dfbb054d03e89acc8d0ec5
-Description: WiFi driver configuration for pi-Stomp
+Filename: pool/main/p/pistomp-wifi/pistomp-wifi_1.0.0-4_arm64.deb
+Size: 3480
+SHA256: c0084a4d22c75bee35a1fed90a72ef6ddcd0d693dfb21df6e8f63a979e2180b4
+SHA1: 605357cdf3a013cceec8f469936f1338e451b937
+MD5sum: 92cb9827bc7f2a72b6ae3bc6a39d71f5
+Description: WiFi driver configuration and hotspot helpers for pi-Stomp
  Ships /etc/modprobe.d/rpi-brcmfmac.conf, shadowing the distro's
  firmware-nonfree default (roamoff=1) with roamoff=0. On AP/band-steering
  meshes the firmware roam path keeps the link stable; the distro default
  caused wpa_supplicant to re-associate every ~12 min, restarting DHCP and
  dropping the link as seen from the network.
+ .
+ Also owns the setup-hotspot profile helpers, boot fallback units, and
+ ~/extras/hotspot.sh so they reach deployed devices over OTA.
+Pistomp-Inputs: 022f061e87e8d266
+Pistomp-Source-Commit: 64359175c636b4204308bd19aad999456c061ea5
 
 Package: rpi-preseed
 Version: 0.1.0-pistomp3
@@ -484,22 +572,46 @@ Description: SFZ library and LV2 plugin (minimal, headless)
  This build is a minimal headless LV2-only variant for pi-Stomp, with
  MOD Audio file type annotations for the SFZ file browser.
 
+Package: temper-pistomp
+Version: 1.0.0-1
+Architecture: arm64
+Maintainer: pistomp <pistomp@example.com>
+Installed-Size: 1376
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 3.0), libstdc++6 (>= 14)
+Homepage: https://github.com/creativeintent/temper
+Priority: optional
+Section: sound
+Filename: pool/main/t/temper-pistomp/temper-pistomp_1.0.0-1_arm64.deb
+Size: 968904
+SHA256: a4f76bec97d2edba2e762da54409657d7309316f6ba1a1501f86d2281239f696
+SHA1: 6e34583d0e1c94ddf65aaf87ca0f660e04e74316
+MD5sum: 50f69226e12cba452d08613624b3467a
+Description: Temper distortion, headless LV2 build
+ DSP-only LV2 build of Creative Intent's Temper (from DISTRHO-Ports) for
+ pi-Stomp: no editor and no OpenGL dependency. MOD UI included.
+Pistomp-Inputs: c7f907f79bd9b885
+Pistomp-Source-Commit: 755a54e6aa34fb6965f92adf5df1b0c2fb552634
+Pistomp-Upstream-Commit: d02f5c1d63ac5fd08e60c1336e180fd73e2d28c4
+
 Package: touchosc2midi
-Version: 1.0-4
+Version: 1.0-5
 Architecture: arm64
 Maintainer: pistomp <pistomp@example.com>
 Installed-Size: 25644
 Depends: python3, python3-venv
 Priority: optional
 Section: sound
-Filename: pool/main/t/touchosc2midi/touchosc2midi_1.0-4_arm64.deb
-Size: 5791984
-SHA256: ce4835f01c654176d7a6323d9a6a0295b6587bdb68de5a3d231dc58c8468b68d
-SHA1: f513c5414ad1ba2addbd3a8a3f987c6cac9f4622
-MD5sum: 4bb2876f56853d57475c5e6d3414a94a
+Filename: pool/main/t/touchosc2midi/touchosc2midi_1.0-5_arm64.deb
+Size: 5793600
+SHA256: fa2d55a604935344261ca28b17ee3c6fe9972e7b3b112fe209fb8f8af8df7da0
+SHA1: f2712ddb8a75295c5dd37768453de9c88c4de0b6
+MD5sum: d3a1f04977ea0bec8883cb877cf1a894
 Description: TouchOSC to MIDI bridge
  Bridges TouchOSC (iOS/Android) OSC messages to ALSA/JACK MIDI.
  Installed in an isolated venv at /opt/pistomp/venvs/touchosc2midi.
+Pistomp-Inputs: e9faf936c1511264
+Pistomp-Source-Commit: 6b0d68a574c086f451e3e8048348edde2b976301
+Pistomp-Upstream-Commit: 51e7c52e8b22f972f9fb1dffb8bd224420395750
 
 Package: veja-1960-cab-lv2
 Version: 1.0-2

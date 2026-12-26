@@ -2,9 +2,9 @@
 """Test fixtures: snapshot capture, fake input, and a real-backend device harness.
 
 Every non-UI behaviour test runs the REAL implementation (facets, managers,
-backends) against a temporary copy of ``tests/fixtures/device`` — a real
-captured pi-Stomp root (config files, pedalboards, package lists, apt lists,
-ALSA states, plugin bundles). Subprocesses are served by fixture executables
+backends) against a temporary copy of ``tests/fixtures/device``: files captured from a
+pedal, with the packages of the released OS 3.3.3 image and what Stable offered
+it on 2026-12-26. Subprocesses are served by fixture executables
 on PATH, so nothing touches the host or network.
 """
 
@@ -19,7 +19,9 @@ from pathlib import Path
 from typing import Callable, Generator, Iterator
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
+from PIL import Image
 
 from pistomp_recovery.app import RecoveryAppCore
 from pistomp_recovery.backends import AppBackends, DisplayBackend, InputBackend
@@ -27,7 +29,8 @@ from pistomp_recovery.backends_real import RealDataBackend, make_real_backends
 from pistomp_recovery.device import DevicePaths
 from pistomp_recovery.facet import clear_facets
 from pistomp_recovery.service import BootMode, CrashInfo
-from pistomp_recovery.ui.grid import Grid
+from pistomp_recovery.ui.grid import CELL_H, CELL_W, COLS, ROWS, Grid
+from pistomp_recovery.ui.raster import rasterise
 from pistomp_recovery.ui.screens.menu_screen import MenuScreen as MS
 from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 
@@ -35,6 +38,7 @@ PROJECT_ROOT = Path(__file__).parent.parent
 _TESTS_DIR = Path(__file__).parent
 _SNAPSHOT_DIR = _TESTS_DIR / "snapshots"
 _FIXTURE_DEVICE = _TESTS_DIR / "fixtures" / "device"
+_FIXTURE_UNSTABLE = _TESTS_DIR / "fixtures" / "unstable"
 
 _PI_MODULES: list[str] = [
     "alsaaudio",
@@ -62,16 +66,38 @@ for _mod in _PI_MODULES:
 
 
 # ---------------------------------------------------------------------------
-# Display stub — captures rendered grids as text snapshots
+# Display stub — captures the panel's pixels without touching hardware
 # ---------------------------------------------------------------------------
 
 
+def screen_text(grid: Grid) -> str:
+    """What the screen says, one line per row, with runs of spaces collapsed.
+
+    An open dialog hides the screen behind it: then only its words, as one line.
+    """
+    rows = ["".join(grid.chars[y * grid.cols : (y + 1) * grid.cols]) for y in range(grid.rows)]
+    top = next((y for y, row in enumerate(rows) if "╔" in row), None)
+    if top is None:
+        return "\n".join(" ".join(row.split()) for row in rows if row.strip())
+    left, right = rows[top].index("╔"), rows[top].index("╗")
+    inside = (row[left + 1 : right] for row in rows[top + 1 :] if row[left] == "║")
+    return " ".join(" ".join(inside).split())
+
+
+def _rgb565_to_image(data: bytes, size: tuple[int, int]) -> Image.Image:
+    px = np.frombuffer(data, dtype=">u2").astype(np.uint16).reshape(size[1], size[0])
+    r, g, b = px >> 11, (px >> 5) & 0x3F, px & 0x1F
+    rgb = np.stack((r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2), axis=2)
+    return Image.fromarray(rgb.astype(np.uint8))
+
+
 class FakeDisplayBackend:
-    """Display stub that records the grid text at every push."""
+    """Panel stub: keeps its pixels between pushes, like the LCD, and records each frame."""
 
     def __init__(self) -> None:
         self._grid: Grid = Grid()
-        self.frames: list[str] = []
+        self._panel: Image.Image = Image.new("RGB", (COLS * CELL_W, ROWS * CELL_H))
+        self.frames: list[Image.Image] = []
         self.rects: list[list[Box] | None] = []
 
     @property
@@ -86,7 +112,10 @@ class FakeDisplayBackend:
 
     def update(self, rects: list[Box] | None = None) -> None:
         self.rects.append(rects)
-        self.frames.append(self._grid.snapshot())
+        for box in rects if rects is not None else [Box(0, 0, COLS, ROWS)]:
+            tile = _rgb565_to_image(rasterise(self._grid, box), (box.w * CELL_W, box.h * CELL_H))
+            self._panel.paste(tile, (box.x * CELL_W, box.y * CELL_H))
+        self.frames.append(self._panel.copy())
 
     def transfer_ms(self, rect: Box | None = None) -> float:
         return 0.0
@@ -211,6 +240,24 @@ class DeviceFixture:
         journal.mkdir(parents=True, exist_ok=True)
         (journal / "_boot.log").write_text("\n".join(log) + "\n")
 
+    def follow_unstable(self) -> None:
+        """Move the pedal from Stable to Unstable: sources and indexes, not packages."""
+        shutil.copytree(_FIXTURE_UNSTABLE, self.root, dirs_exist_ok=True)
+
+    def _apt_state(self, name: str) -> Path:
+        return self.path(f"/opt/pistomp/fixture-state/{name}")
+
+    def hold(self, *steps: str) -> None:
+        """Pause ``steps`` (update, download, install, restart) until released."""
+        for step in steps:
+            self.write(f"/opt/pistomp/fixture-state/hold-{step}", "")
+
+    def release(self, step: str) -> None:
+        self._apt_state(f"hold-{step}").unlink()
+
+    def fail(self, step: str, error: str) -> None:
+        self.write(f"/opt/pistomp/fixture-state/fail-{step}", error)
+
     def make_initialised_pedalboards(self) -> None:
         """Turn the captured pedalboards dir into a factory/device git repo."""
         from pistomp_recovery import git_util
@@ -290,6 +337,29 @@ class AppHarness:
         if waited:
             self._flush()
 
+    def _wait_menu(self, ready: Callable[[MS], bool], what: str, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            menu = self._menu()
+            if menu is not None and menu._state == "PROGRESS" and ready(menu):
+                self.redraw()
+                return
+            time.sleep(0.01)
+        raise RuntimeError(f"Progress never showed: {what}")
+
+    def wait_progress(self, title: str, *, done: bool = False, timeout: float = 10.0) -> None:
+        """Wait until the progress screen shows ``title``, then draw it.
+
+        ``done`` waits for the final screen, where a step before it has the same title.
+        """
+        self._wait_menu(
+            lambda m: m._progress_title == title and (m._progress_done or not done), title, timeout
+        )
+
+    def wait_status(self, status: str, timeout: float = 10.0) -> None:
+        """Wait until the progress screen's status line is ``status``, then draw it."""
+        self._wait_menu(lambda m: m._status_text == status, status, timeout)
+
     def redraw(self) -> None:
         self.app._lcd_needs_update = True
         self.app._pending_lcd_clip = None
@@ -312,6 +382,9 @@ class AppHarness:
 
     def long_press(self) -> None:
         self.inject(InputEvent.LONG_CLICK)
+
+    def text(self) -> str:
+        return screen_text(self.display.grid)
 
     def nav_labels(self) -> list[str]:
         menu = self._menu()
@@ -369,6 +442,9 @@ def harness(
     """The real app with real backends on the device fixture and injected input."""
     device.make_initialised_pedalboards()
     backends = make_real_backends(device.paths, display=fake_display, input=fake_input)
+    # Otherwise has_internet() asks the machine running the tests.
+    assert isinstance(backends.data, RealDataBackend)
+    backends.data._internet = True
     # The device's repos already hold a known-good stamp and factory baseline.
     from pistomp_recovery.facet import all_facets
 
@@ -416,15 +492,28 @@ def snapshot_update(request: pytest.FixtureRequest) -> bool:
     return bool(request.config.getoption("--snapshot-update"))
 
 
-def assert_snapshot(text: str, name: str, *, update: bool = False) -> None:
-    path = _SNAPSHOT_DIR / f"{name}.txt"
+def _dirty_rect(a: Image.Image, b: Image.Image) -> str:
+    """Human-readable bounding box of the pixels where two RGB frames differ."""
+    if a.size != b.size:
+        return f"size {a.size} != {b.size}"
+    ys, xs = np.where(np.any(np.asarray(a) != np.asarray(b), axis=2))
+    x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
+    return f"({x0}, {y0})-({x1}, {y1}) [{x1 - x0 + 1}x{y1 - y0 + 1}px]"
+
+
+def assert_snapshot(image: Image.Image, name: str, *, update: bool = False) -> None:
+    path = _SNAPSHOT_DIR / f"{name}.png"
+    rgb = image.convert("RGB")
     if update or not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
+        rgb.save(path)
         return
-    expected = path.read_text()
-    assert text == expected, (
-        f"Snapshot mismatch: {name} (re-run with --snapshot-update to accept)"
+    expected = Image.open(path).convert("RGB")
+    if rgb.size == expected.size and rgb.tobytes() == expected.tobytes():
+        return
+    raise AssertionError(
+        f"Snapshot mismatch: {name} - dirty rect {_dirty_rect(rgb, expected)} "
+        f"(re-run with --snapshot-update to accept)"
     )
 
 
@@ -434,21 +523,33 @@ def snapshot(
     fake_display: FakeDisplayBackend,
     snapshot_update: bool,
 ) -> Callable[..., None]:
-    """Assert the latest pushed grid matches a stored text snapshot."""
+    """Assert the latest LCD frame matches a stored PNG snapshot.
+
+    Path is auto-derived from the test file and function name.
+    """
     counter = [0]
     rel = Path(request.path).relative_to(_TESTS_DIR)
     module: str = str(rel.with_suffix(""))
     test: str = str(request.node.name)  # type: ignore[union-attr]
+    captured: dict[str, Image.Image] = {}
 
     def _assert(suffix: str | None = None) -> None:
         if suffix is None:
             suffix = str(counter[0])
             counter[0] += 1
-        assert_snapshot(
-            fake_display.frames[-1],
-            f"{module}/{test}/{suffix}",
-            update=snapshot_update,
-        )
+        frame = fake_display.frames[-1]
+        name = f"{module}/{test}/{suffix}"
+
+        prior = captured.get(name)
+        if prior is not None and prior.tobytes() != frame.tobytes():
+            raise AssertionError(
+                f"Snapshot changed: '{name}' was captured earlier in this test with a "
+                f"different frame — the screen did not return to its prior state. "
+                f"Dirty rect {_dirty_rect(frame, prior)}."
+            )
+        captured[name] = frame
+
+        assert_snapshot(frame, name, update=snapshot_update)
 
     return _assert
 
@@ -463,4 +564,5 @@ __all__ = [
     "RealDataBackend",
     "assert_snapshot",
     "run_fixture",
+    "screen_text",
 ]

@@ -1,3 +1,5 @@
 #!/bin/sh
-# Fixture apt-cache: `show ...` serves the captured package descriptions.
-exec cat "$(dirname "$0")/../../../apt/apt-show.txt"
+# Fixture apt-cache: `show ... <pkg>` serves that package's captured record.
+for pkg in "$@"; do :; done
+exec awk -v p="$pkg" 'BEGIN { RS = ""; ORS = "\n\n" } $1 == "Package:" && $2 == p' \
+  "$(dirname "$0")/../../../apt/apt-show.txt"

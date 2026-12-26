@@ -72,7 +72,7 @@ Under 250 words. Focus on motivation; don't restate the code.
 
 - `## Why`: the problem as the player or developer meets it, and why this approach.
 - `## Reviewers`: what to try on a pedal, what was and wasn't tested, and any risk the diff doesn't show.
-- UI changes show up as text snapshots in the diff. Add a photo only when colour or glyphs matter.
+- UI changes show up as PNG snapshots in the diff.
 
 ## Releasing
 

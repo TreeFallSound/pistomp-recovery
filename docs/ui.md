@@ -8,7 +8,7 @@ The look is a DOS text screen: one font, one size, emphasis by reverse video or 
 
 Draw through a `Canvas` (`ui/grid.py`), which clips. It has five primitives: `fill`, `text`, `frame`, `shadow` and `scrollbar`. Colours are names from `ui/colors.py`; add one to both `ColorName` and `COLORS`.
 
-A character with no glyph is drawn as `?`. Glyphs come from `cp437-8x16.bin` and `extras-8x16.bin` in `ui/fonts/`; `extras-8x16.txt` lists the second. **Text snapshots don't catch a missing glyph**, because they record the character and not its pixels.
+A character with no glyph is drawn as `?`. Glyphs come from `cp437-8x16.bin` and `extras-8x16.bin` in `ui/fonts/`; `extras-8x16.txt` lists the second. Only the PNG snapshot catches a missing glyph: the text a test asserts is the character, not its pixels.
 
 `draw(clip)` must repaint the whole region it is given. `handle_event()` returns the boxes that changed, and an empty list means nothing did.
 
@@ -29,8 +29,12 @@ Tweak knobs scroll long text sideways.
 
 ## Tests
 
-`tests/conftest.py` copies `tests/fixtures/device/`, captured from a real pedal, to a temporary root and puts fake `apt`, `dpkg`, `systemctl` and others on `PATH`. The `harness` fixture runs the real app on it: `harness.select("Updates")` moves to a row and clicks, and `harness.drain()` waits for worker threads. When a command is new or its output changes, edit the script in `opt/pistomp/fixture-bin/`; don't mock the Python.
+`tests/conftest.py` copies `tests/fixtures/device/`, a pedal on Stable with OS 3.3.3's packages and real updates waiting, to a temporary root and puts fake `apt`, `dpkg`, `systemctl` and others on `PATH`. The `harness` fixture runs the real app on it: `harness.select("Updates")` moves to a row and clicks, and `harness.drain()` waits for worker threads. When a command is new or its output changes, edit the script in `opt/pistomp/fixture-bin/`; don't mock the Python. `device.hold("download")` pauses a fake command, so that a test can snapshot the screen a player sees meanwhile, and `device.fail("install", "E: ...")` makes it fail. `device.follow_unstable()` moves the pedal to Unstable.
 
-`snapshot()` compares the last frame with a text file in `tests/snapshots/`: the characters, then the colours of each row that isn't plain. A missing snapshot is written and the test passes, so check that new files are committed.
+**Every screen test does both:** it asserts the words with `harness.text()`, and calls `snapshot()`, which compares the panel's pixels with a PNG in `tests/snapshots/`. The assertion says what the screen must tell the player; the PNG lets a reviewer see it. `harness.text()` returns only the dialog's words while one is open.
 
-On a mismatch, **fix real failures first.** When only snapshot differences remain, run `--snapshot-update` and read the diff.
+`snapshot()` auto-numbers, `snapshot("label")` names, and reusing a name asserts that the screen returned to that state, as in pi-stomp. The fake panel keeps its pixels between pushes, so a region the app forgot to mark dirty shows up stale. A missing snapshot is written and the test passes, so check that new files are committed.
+
+Don't snapshot a screen that is known to be wrong. The PNG would make the bug the expected result.
+
+On a mismatch, **fix real failures first.** When only snapshot differences remain, run `--snapshot-update` and look at the changed PNGs.

@@ -77,12 +77,13 @@ def _crash_harness(
 class TestMainMenu:
     def test_main_menu_renders(self, harness: AppHarness, snapshot: Callable[..., None]) -> None:
         harness.redraw()
+        assert harness.text().startswith("Recovery and Updates ♫ Exit\nRestart Jack\n")
         snapshot()
 
         labels = harness.nav_labels()
         assert labels[0] == ICON_EXIT
         assert "Audio: iqaudio-codec" in labels
-        assert labels.index("Channel: Unstable") == labels.index("Updates") + 1
+        assert labels.index("Channel: Stable") == labels.index("Updates") + 1
         assert "Restart Jack" in labels and "Restart MOD" in labels
         assert "Reset to Checkpoint" in labels
         assert "Reboot" in labels and "Power Off" in labels
@@ -159,7 +160,7 @@ class TestResetPackagesMenu:
     def _open(self, harness: AppHarness, device: DeviceFixture, *packages: str) -> None:
         for name in packages:
             device.modify_file(name, f"/opt/pistomp/{name}/changed.py")
-        device.set_installed({"pi-stomp": "3.4.1-0"})
+        device.set_installed({"pi-stomp": "3.4.2-0"})
         harness.select("Reset Packages")
         _wait_for_reset_check(harness)
 
@@ -168,7 +169,7 @@ class TestResetPackagesMenu:
         script = device.path("/opt/pistomp/fixture-bin/apt-get")
         script.write_text(
             f'#!/bin/sh\ncd "$(dirname "$0")/../fixture-state"\n'
-            f'case "$*" in *install*pi-stomp=3.4.1-0*) {on_install} ;; esac\n'
+            f'case "$*" in *install*pi-stomp=3.4.2-0*) {on_install} ;; esac\n'
         )
 
     @staticmethod
@@ -188,8 +189,10 @@ class TestResetPackagesMenu:
         self._open(harness, device, "pi-stomp")
         self._apt_get(device, "rm pi-stomp.verify")
         harness.select("pi-stomp")
+        assert harness.text() == "Reinstall pi-stomp? Changes to its files will be lost. No Yes"
         snapshot("confirm")
         self._confirm_and_wait(harness)
+        assert "pi-stomp reset" in harness.text()
         snapshot("done")
         harness.inject(InputEvent.CLICK)
         assert "Reset to Checkpoint" in harness.nav_labels()
@@ -201,9 +204,11 @@ class TestResetPackagesMenu:
         harness.select("Reset Packages")
         harness.inject(InputEvent.CLICK, InputEvent.RIGHT, InputEvent.CLICK)
         harness.redraw()
+        assert harness.text() == "Checking installed files..."
         snapshot("checking")
         hold.unlink()
         _wait_for_reset_check(harness)
+        assert harness.text() == "Nothing to reset. No package files have changed. OK"
         snapshot("nothing")
         harness.inject(InputEvent.CLICK)
         assert "Reset to Checkpoint" in harness.nav_labels()
@@ -214,6 +219,7 @@ class TestResetPackagesMenu:
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
         self._open(harness, device, "pi-stomp", "mod-ui")
+        assert harness.nav_labels() == [ICON_BACK, "mod-ui", "pi-stomp"]
         snapshot("list")
         self._apt_get(device, "rm pi-stomp.verify")
         harness.select("pi-stomp")
@@ -228,6 +234,7 @@ class TestResetPackagesMenu:
         self._apt_get(device, "exit 100")
         harness.select("pi-stomp")
         self._confirm_and_wait(harness)
+        assert "Reset failed" in harness.text()
         snapshot("failed")
         harness.inject(InputEvent.CLICK)
         assert harness.nav_labels() == [ICON_BACK, "pi-stomp"]
@@ -238,6 +245,9 @@ class TestResetPackagesMenu:
         device.write("/opt/pistomp/pi-stomp/.git/EXPANDED", "")
         self._open(harness, device, "pi-stomp")
         harness.select("pi-stomp")
+        assert harness.text() == (
+            "Cannot reset pi-stomp: using git. Run util/contract-git.sh to re-enable resets. OK"
+        )
         snapshot("blocked")
 
 
@@ -273,6 +283,7 @@ class TestAudioCardMenu:
     ) -> None:
         harness.select("Audio:")
         harness.select("hifiberry-dacplusadc")
+        assert harness.text() == "Switch to hifiberry-dacplusadc and reboot now? No Yes"
         snapshot("confirm")
         harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
         cfg = (device.paths.boot_firmware_dir / "config.txt").read_text()
@@ -295,20 +306,13 @@ class TestAudioCardMenu:
         harness.select("Audio:")
         harness.select("Reset to internal audio")
         harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
+        assert "Could not reset audio." in harness.text()
         snapshot("failed")
         menu = harness._menu()
         assert menu is not None and menu._title == "Reset Audio Failed"
 
 
 class TestChannelMenu:
-    # The captured device follows Unstable. These are the versions Stable offers.
-    _STABLE = {
-        "jack2-pistomp": "1.9.22-9",
-        "pi-stomp": "3.4.1-0",
-        "pistomp-audio": "1.1.0-4",
-        "pistomp-recovery": "0.1.0-40",
-    }
-
     @staticmethod
     def _confirm_and_wait(harness: AppHarness) -> None:
         harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
@@ -321,20 +325,17 @@ class TestChannelMenu:
             time.sleep(0.02)
         harness.redraw()
 
-    def _follow_stable_with_deployed_pi_stomp(
-        self, harness: AppHarness, device: DeviceFixture
-    ) -> None:
-        for suite in ("testing", "unstable"):
-            (device.paths.apt_sources_dir / f"pistomp-{suite}.list").unlink()
-        device.set_installed(self._STABLE)
-        device.modify_file("pi-stomp", "/opt/pistomp/pi-stomp/modalapistomp.py")
+    @staticmethod
+    def _reopen_on_unstable(harness: AppHarness, device: DeviceFixture) -> None:
+        device.follow_unstable()
         harness.app._screen_stack.clear()
         harness.app._show_main_menu()
         harness.inject()
 
     def test_channel_submenu_marks_current(
-        self, harness: AppHarness, snapshot: Callable[..., None]
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
+        self._reopen_on_unstable(harness, device)
         harness.select("Channel: Unstable")
         snapshot()
         assert harness.nav_labels() == [ICON_BACK, "Stable", "Testing", "Unstable"]
@@ -345,12 +346,17 @@ class TestChannelMenu:
     def test_leaving_a_channel_warns_and_switches(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
-        # Reverting recovery itself would end the process instead of this screen.
-        device.set_installed({"pistomp-recovery": self._STABLE["pistomp-recovery"]})
+        device.set_installed({"jack2-pistomp": "1.9.22-10~pre3", "pistomp-audio": "1.1.0-5~pre2"})
+        self._reopen_on_unstable(harness, device)
         harness.select("Channel: Unstable")
         harness.select("Stable")
+        assert harness.text() == (
+            "Switch to Stable? Newer or modified packages will be reverted. No Yes"
+        )
         snapshot("confirm")
         self._confirm_and_wait(harness)
+        assert "On Stable" in harness.text()
+        assert "2 reverted. Click to continue." in harness.text()
         snapshot("done")
         assert not (device.paths.apt_sources_dir / "pistomp-testing.list").exists()
         assert not (device.paths.apt_sources_dir / "pistomp-unstable.list").exists()
@@ -362,21 +368,26 @@ class TestChannelMenu:
     def test_resync_reverts_a_deployed_package(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
-        self._follow_stable_with_deployed_pi_stomp(harness, device)
+        device.modify_file("pi-stomp", "/opt/pistomp/pi-stomp/modalapistomp.py")
         harness.select("Channel: Stable")
         harness.select("Stable")
+        assert harness.text() == (
+            "Re-sync with Stable? Newer or modified packages will be reverted. No Yes"
+        )
         snapshot("confirm")
         self._confirm_and_wait(harness)
+        assert "1 reverted. Click to continue." in harness.text()
         snapshot("done")
 
     def test_resync_keeps_a_git_expanded_pi_stomp(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
         device.write("/opt/pistomp/pi-stomp/.git/EXPANDED", "")
-        self._follow_stable_with_deployed_pi_stomp(harness, device)
+        device.modify_file("pi-stomp", "/opt/pistomp/pi-stomp/modalapistomp.py")
         harness.select("Channel: Stable")
         harness.select("Stable")
         self._confirm_and_wait(harness)
+        assert "pi-stomp kept: using git." in harness.text()
         snapshot("done")
 
 
@@ -405,13 +416,16 @@ class TestConfirmAndProgress:
             back=True,
         )
         harness.inject()
+        assert harness.text() == "Factory Reset ← Back\njackdrc"
         snapshot("list")
         harness.select("jackdrc")
         assert screen._state == "CONFIRM"
+        assert harness.text() == "Reset jackdrc? No Yes"
         snapshot("confirm")
         harness.inject(InputEvent.CLICK)  # No is focused by default -> cancel
         assert screen._state == "LIST"
         assert called == []
+        assert harness.text() == "Factory Reset ← Back\njackdrc"
         snapshot("cancelled")
 
     def test_confirm_confirm(self, harness: AppHarness, snapshot: Callable[..., None]) -> None:
@@ -428,6 +442,7 @@ class TestConfirmAndProgress:
         harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
         assert called == [True]
         assert screen._state == "LIST"
+        assert harness.text() == "Factory Reset ← Back\njackdrc"
         snapshot("confirmed")
 
     def test_progress_blocks_then_dismisses(
@@ -437,11 +452,13 @@ class TestConfirmAndProgress:
         screen = _push(harness, "Updates", [], back=True)
         screen.set_progress("Downloading...", 0.5, "Downloading 2 package(s)...")
         harness.inject()
+        assert "Downloading 2 package(s)..." in harness.text()
         snapshot("progress")
         harness.inject(InputEvent.RIGHT, InputEvent.CLICK, InputEvent.LONG_CLICK)
         assert screen._state == "PROGRESS"
         screen.set_progress("Update complete", 1.0, "Done.", done=True)
         harness.redraw()
+        assert "Update complete" in harness.text()
         snapshot("done")
         harness.inject(InputEvent.CLICK)
         assert screen._state == "LIST"
@@ -457,6 +474,7 @@ class TestConfirmAndProgress:
             back=True,
         )
         harness.inject()
+        assert "foo.pedalboard factory" in harness.text()
         snapshot()
         assert harness.nav_labels()[0] == ICON_BACK
 
@@ -480,11 +498,13 @@ class TestDomains:
         assert names == ["Pedalboards", "Plugins", "Config"]
 
     def test_factory_system_offers_the_factory_version(
-        self, harness: AppHarness, snapshot: Callable[..., None]
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
+        device.set_installed({"jack2-pistomp": "1.9.22-9"})
         harness.select("Factory Reset")
         assert harness.row_labels() == ["Pedalboards", "Plugins", "Config", "System"]
         harness.select("System")
+        assert "jack2-pistomp * 1.9.22-8" in harness.text()
         snapshot()
 
     def test_checkpoint_config_shows_dirty_files(
@@ -494,6 +514,7 @@ class TestDomains:
         settings.write_text("# changed\n")
         harness.select("Reset to Checkpoint")
         harness.select("Config")
+        assert "settings.yml * just now" in harness.text()
         snapshot()
         rows = harness.row_labels()
         assert "settings.yml *" in rows
@@ -544,6 +565,7 @@ class TestDomains:
     ) -> None:
         harness.select("Factory Reset")
         harness.select("Pedalboards")
+        assert "Guitar.pedalboard just now\nAllEq.pedalboard factory" in harness.text()
         snapshot()
         assert set(harness.row_labels()) == {
             "Guitar.pedalboard",
@@ -565,45 +587,6 @@ class TestDomains:
         harness.inject(InputEvent.CLICK)
         harness.inject()
         assert manifest.read_text() == "# user preset\n"
-
-    def test_updates_menu_streams_and_lists_packages(
-        self, harness: AppHarness, snapshot: Callable[..., None]
-    ) -> None:
-        harness.select("Updates")
-        harness.drain(timeout=5.0)
-        harness.inject()
-        snapshot()
-        menu = harness._menu()
-        assert menu is not None
-        assert menu._title == "Updates"
-        assert any("rpi-preseed" in label for label in harness.row_labels())
-
-    def test_package_detail_and_install(
-        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
-    ) -> None:
-        harness.select("Updates")
-        harness.drain(timeout=5.0)
-        harness.select("rpi-preseed")
-        harness.drain(timeout=5.0)
-        harness.inject()
-        snapshot("detail")
-        menu = harness._menu()
-        assert menu is not None and any("→" in row.prefix for row in menu._rows)
-        assert "Install" in harness.nav_labels()
-
-    def test_pi_stomp_expanded_blocks_update(
-        self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
-    ) -> None:
-        src = device.paths.pistomp_src_dir
-        (src / ".git").mkdir(parents=True, exist_ok=True)
-        (src / ".git" / "EXPANDED").write_text("")
-        harness.select("Updates")
-        harness.drain(timeout=5.0)
-        harness.select("rpi-preseed")
-        harness.drain(timeout=5.0)
-        harness.inject()
-        snapshot()
-        assert "Install" in harness.nav_labels()
 
 
 class TestServiceRestarts:
@@ -628,6 +611,7 @@ class TestServiceRestarts:
             and m._state == "PROGRESS"
             and m._progress_done,
         )
+        assert "Jack restarted OK. Click to continue." in harness.text()
         snapshot()
         harness.inject(InputEvent.CLICK)
         menu = harness._menu()
@@ -640,6 +624,7 @@ class TestServiceRestarts:
         device.set_journal("jack", ["ALSA: cannot find card", "JACK: server failed"])
         harness.select("Restart Jack")
         self._wait(harness, lambda: len(harness.app._screen_stack) >= 2)
+        assert "jack: failed <--\nALSA: cannot find card\nJACK: server failed" in harness.text()
         snapshot()
         screen = harness.app.current_screen()
         assert isinstance(screen, MenuScreen) and "Failed" in screen._title
@@ -666,6 +651,8 @@ class TestCrashAndLogView:
         self, crash: AppHarness, snapshot: Callable[..., None]
     ) -> None:
         crash.inject()
+        assert "mod-ala-pi-stomp: crashed <--" in crash.text()
+        assert "ValueError: invalid pedalboard format" in crash.text()
         snapshot("resume_focused")
         assert "RESUME" in crash.nav_labels()
         assert "RECOVERY" in crash.nav_labels()
@@ -676,10 +663,13 @@ class TestCrashAndLogView:
         self, crash: AppHarness, snapshot: Callable[..., None]
     ) -> None:
         crash.inject()
+        assert "ERROR:root:Failed to load pedalboard:\n" in crash.text()
         snapshot("selected")
         crash.inject(InputEvent.TWEAK1_RIGHT)
+        assert ":root:Failed to load pedalboard: Beths\n" in crash.text()
         snapshot("scrolled")
         crash.inject(InputEvent.TWEAK1_LEFT)
+        assert "ERROR:root:Failed to load pedalboard:\n" in crash.text()
         snapshot("back")
 
     def test_crash_click_opens_log_view_and_back(
@@ -689,12 +679,15 @@ class TestCrashAndLogView:
         crash.inject(InputEvent.CLICK)
         crash.inject()
         assert isinstance(crash.app.current_screen(), LogViewScreen)
+        assert crash.text().startswith("Crash Log ← Back\nINFO:root:")
         snapshot("log_view")
         crash.inject(InputEvent.RIGHT)
         crash.inject(InputEvent.TWEAK1_RIGHT)
+        assert ":root:Failed to load pedalboard: Beths\n" in crash.text()
         snapshot("log_view_scrolled")
         crash.inject(InputEvent.LONG_CLICK)
         assert isinstance(crash.app.current_screen(), CrashScreen)
+        assert crash.text().startswith("pi-Stomp! Crash ♫ Exit\n")
         snapshot("back")
 
     def test_crash_log_view_header_back(
@@ -707,6 +700,7 @@ class TestCrashAndLogView:
         assert isinstance(screen, LogViewScreen)
         for _ in range(len(screen._lines)):
             crash.inject(InputEvent.LEFT)
+        assert crash.text().startswith("Crash Log ← Back\n")
         snapshot("header")
         crash.inject(InputEvent.CLICK)
         assert isinstance(crash.app.current_screen(), CrashScreen)

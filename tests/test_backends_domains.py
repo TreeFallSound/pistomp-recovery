@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Iterator
-from typing import Callable
 
 import pytest
 
@@ -114,7 +113,7 @@ class _FlakyManager:
         self._refresh_helps = refresh_helps
         self._ready = works_at_once
 
-    def prepare(self, on_busy: Callable[[], None]) -> bool:
+    def prepare(self, *_: object) -> bool:
         return True
 
     def would_remove(self, names: list[str]) -> tuple[str, ...]:

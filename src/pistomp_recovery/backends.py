@@ -131,8 +131,9 @@ class DataBackend(Protocol):
         """Download and install the given packages, then restart what they affect.
 
         Backends may run this on a worker thread; progress() must be safe to
-        call from that thread.  ``cancel_event`` works until the download ends;
-        steps it can stop are reported as ``cancellable``.
+        call from that thread.  ``cancel_event`` works while waiting for another
+        install and until the download ends; steps it can stop are reported as
+        ``cancellable``.
         """
         ...
 
@@ -198,7 +199,9 @@ class DataBackend(Protocol):
         """
         ...
 
-    def change_apt_channel(self, target: str, progress: ProgressCallback) -> bool:
+    def change_apt_channel(
+        self, target: str, progress: ProgressCallback, cancel_event: threading.Event
+    ) -> bool:
         """Point the device's apt sources at channel ``target``, then reinstall, at
         the channel's own version, every package installed above anything the
         channel offers. Unless ``target`` is a less stable channel, packages with
@@ -206,11 +209,14 @@ class DataBackend(Protocol):
         that revert.
 
         Runs on a worker thread like :meth:`install_packages`; progress()
-        reports each step and ends with ``done=True``.
+        reports each step and ends with ``done=True``. ``cancel_event`` only ends
+        a wait for another install.
         """
         ...
 
-    def reinstall_package(self, name: str, progress: ProgressCallback) -> bool:
+    def reinstall_package(
+        self, name: str, progress: ProgressCallback, cancel_event: threading.Event
+    ) -> bool:
         """Put back the packaged files of ``name``, at its installed version or,
         if the channel no longer offers that, the channel's own.
 

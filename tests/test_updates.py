@@ -288,6 +288,26 @@ class TestInstall:
         device.unlock_packages()
         harness.wait_result("Installed")
 
+    @pytest.mark.parametrize("menu", ["Updates", "Channel: Stable"])
+    def test_cancel_waiting(self, harness: AppHarness, device: DeviceFixture, menu: str) -> None:
+        device.lock_packages()
+        if menu == "Updates":
+            _open_package(harness, "mod-ui")
+            harness.select("Install")
+        else:
+            harness.select(menu)
+            harness.select("Testing")
+            harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
+        harness.wait_progress("Waiting")
+        assert harness.text().endswith("Cancel")
+        before = harness.app.current_screen()
+        harness.inject(InputEvent.CLICK)
+        harness.drain(timeout=10.0)
+        harness.redraw()
+        assert harness.app.current_screen() is before
+        assert "← Back" in harness.text() and "╔" not in harness.text()
+        assert not (device.paths.apt_sources_dir / "pistomp-testing.list").exists()
+
     def test_gives_up_on_another_install(
         self,
         harness: AppHarness,

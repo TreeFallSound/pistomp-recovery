@@ -229,10 +229,11 @@ class PackageManager(Protocol):
         """
         ...
 
-    def prepare(self, on_busy: Callable[[], None]) -> bool:
+    def prepare(self, on_busy: Callable[[], None], cancel_event: threading.Event) -> bool:
         """Finish any interrupted install, first waiting for other package tools.
 
-        Calls ``on_busy`` while it waits. Returns False if they never finished.
+        Calls ``on_busy`` while it waits. Returns False if they never finished, or
+        if ``cancel_event`` ended the wait.
         """
         ...
 
@@ -368,7 +369,7 @@ class PacmanManager:
                     updates.append((name, "not-installed", avail))
         return updates
 
-    def prepare(self, on_busy: Callable[[], None]) -> bool:
+    def prepare(self, on_busy: Callable[[], None], cancel_event: threading.Event) -> bool:
         return True
 
     def would_remove(self, names: list[str]) -> tuple[str, ...]:
@@ -615,7 +616,7 @@ class AptManager:
                 updates.append((m.group(1), "not-installed", m.group(3)))
         return updates
 
-    def prepare(self, on_busy: Callable[[], None]) -> bool:
+    def prepare(self, on_busy: Callable[[], None], cancel_event: threading.Event) -> bool:
         # apt refuses to run at all until dpkg has finished an interrupted install.
         cmd = [*_NONINTERACTIVE, "dpkg", *_KEEP_EDITS, "--configure", "-a"]
         deadline = time.monotonic() + _LOCK_WAIT_S
@@ -631,7 +632,8 @@ class AptManager:
                 logger.error("gave up waiting: %s", result.stderr.strip())
                 return False
             on_busy()
-            time.sleep(_LOCK_POLL_S)
+            if cancel_event.wait(_LOCK_POLL_S):
+                return False
         # Power lost while unpacking can leave a package half-copied or missing a
         # dependency. apt repairs that only when asked for no package by name.
         if self._half_installed():

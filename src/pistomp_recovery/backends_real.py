@@ -406,7 +406,9 @@ class RealDataBackend(DataBackend):
             return None
         return channel.current_channel(self._paths.apt_sources_dir)
 
-    def change_apt_channel(self, target: str, progress: ProgressCallback) -> bool:
+    def change_apt_channel(
+        self, target: str, progress: ProgressCallback, cancel_event: threading.Event
+    ) -> bool:
         manager = self._manager
         if not isinstance(manager, AptManager):
             return False
@@ -421,7 +423,7 @@ class RealDataBackend(DataBackend):
             if not self.has_internet():
                 progress("No internet", 0.0, "Channel unchanged.", True)
                 return
-            if not self._prepare(progress):
+            if not self._prepare(progress, cancel_event):
                 return
             changes = channel.source_changes(sources_dir, target)
             if changes is None:
@@ -489,7 +491,9 @@ class RealDataBackend(DataBackend):
         threading.Thread(target=_run, daemon=True).start()
         return True
 
-    def reinstall_package(self, name: str, progress: ProgressCallback) -> bool:
+    def reinstall_package(
+        self, name: str, progress: ProgressCallback, cancel_event: threading.Event
+    ) -> bool:
         manager = self._manager
         if not isinstance(manager, AptManager):
             return False
@@ -500,7 +504,7 @@ class RealDataBackend(DataBackend):
             if not self.has_internet():
                 progress("No internet", 0.0, f"{name} unchanged.", True)
                 return
-            if not self._prepare(progress):
+            if not self._prepare(progress, cancel_event):
                 return
             # The repo keeps only the newest version, so a stale index may name
             # one that is gone.
@@ -559,14 +563,18 @@ class RealDataBackend(DataBackend):
         offered = self._offered(packages)
         return f"{name} → {version_label(offered[0].new_version)[0]}" if offered else name
 
-    def _prepare(self, progress: ProgressCallback) -> bool:
+    def _prepare(self, progress: ProgressCallback, cancel_event: threading.Event) -> bool:
         """Get the package system ready, or say why not and return False."""
 
         def on_busy() -> None:
-            progress("Waiting", 0.0, "Another install is running.", False)
+            progress("Waiting", 0.0, "Another install is running.", False, cancellable=True)
 
         progress("Preparing", 0.0, "", False)
-        if self._manager.prepare(on_busy):
+        ready = self._manager.prepare(on_busy, cancel_event)
+        if cancel_event.is_set():
+            progress(CANCELLED, 0.0, "", True)
+            return False
+        if ready:
             return True
         progress("Try again later", 0.0, "Another install is still running.", True)
         return False
@@ -628,7 +636,7 @@ class RealDataBackend(DataBackend):
 
         def _run() -> None:
             label = self._pkg_label(packages)
-            if not self._prepare(progress):
+            if not self._prepare(progress, cancel_event):
                 return
             if not self._download(packages, label, progress, cancel_event):
                 return

@@ -6,7 +6,6 @@ from __future__ import annotations
 import subprocess
 import threading
 from pathlib import Path
-from typing import Callable
 
 import pytest
 
@@ -165,7 +164,7 @@ def test_the_screen_says_whether_the_restore_worked(
     def fail(*_: object) -> bool:
         return False
 
-    def ready(on_busy: Callable[[], None]) -> bool:
+    def ready(*_: object) -> bool:
         return True
 
     monkeypatch.setattr(manager, "prepare", ready)
@@ -228,7 +227,7 @@ def test_prepare_repairs_only_what_an_interrupted_install_broke(
         return dpkg.run(cmd, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert AptManager(paths).prepare(lambda: None)
+    assert AptManager(paths).prepare(lambda: None, threading.Event())
     assert any("--configure" in cmd for cmd in ran)
     assert any("--fix-broken" in cmd for cmd in ran) is repairs
 

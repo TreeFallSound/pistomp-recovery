@@ -349,8 +349,11 @@ class RecoveryAppCore:
             def on_success() -> None:
                 self._modified_packages = tuple(n for n in self._modified_packages if n != name)
 
-            progress = self._progress_on(screen, hint=_POWER_WARNING, on_success=on_success)
-            self._backends.data.reinstall_package(name, progress)
+            cancel_event = threading.Event()
+            progress = self._progress_on(
+                screen, hint=_POWER_WARNING, cancel_event=cancel_event, on_success=on_success
+            )
+            self._backends.data.reinstall_package(name, progress, cancel_event)
 
     def _show_audio_card_menu(self) -> None:
         rows: list[Row] = []
@@ -447,9 +450,10 @@ class RecoveryAppCore:
         screen: Screen | None = self.current_screen()
         if not isinstance(screen, MenuScreen):
             return
-        progress = self._progress_on(screen, hint=_POWER_WARNING)
+        cancel_event = threading.Event()
+        progress = self._progress_on(screen, hint=_POWER_WARNING, cancel_event=cancel_event)
         progress(f"Switching to {CHANNEL_LABELS[target]}", 0.0, "", False)
-        self._backends.data.change_apt_channel(target, progress)
+        self._backends.data.change_apt_channel(target, progress, cancel_event)
 
     def _refresh_channel_menu(self) -> None:
         screen: Screen | None = self.current_screen()

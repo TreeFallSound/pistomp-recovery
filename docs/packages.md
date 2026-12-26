@@ -21,11 +21,11 @@ If `~/pi-stomp` was turned into a git repo with `util/expand-git.sh`, recovery r
 
 Download, install, then restart the services that `PACKAGE_SERVICES` lists for every package apt touched, if they are running. **When you add a package that a running service loads, add it there.** Dictionary order is restart order. A package that isn't listed takes effect at the next boot. An update to recovery itself restarts recovery last.
 
-`prepare()` runs before anything changes the installed packages. It waits up to two minutes for another package tool, and the screen says so. Then it finishes an install that lost power: apt refuses to run until `dpkg --configure -a` has, and `--fix-broken` fetches a dependency that never arrived. apt accepts that option only when no package is named.
+`prepare()` runs before anything changes the installed packages. It waits up to two minutes for another package tool; the screen says so, and offers Cancel. Then it finishes an install that lost power: apt refuses to run until `dpkg --configure -a` has, and `--fix-broken` fetches a dependency that never arrived. apt accepts that option only when no package is named.
 
 `_apt_install()` holds the options every install shares. dpkg's question about an edited config file would fail the install, since nobody can answer it, so the player's version stays. `--no-remove` makes apt fail rather than remove a package, and the screen names it. **So a new package can't replace an old one through `Conflicts:`**; pedals would refuse the update.
 
-`APT::Status-Fd` makes apt report its progress in lines that `AptProgress` turns into steps for the screen. Only the download can be cancelled. Cancelling sends SIGTERM, which sudo passes on; SIGKILL would stop sudo and leave apt running. When something fails, `explain()` turns apt's output into one sentence, and **Details** shows the rest.
+`APT::Status-Fd` makes apt report its progress in lines that `AptProgress` turns into steps for the screen. Only that wait and the download can be cancelled. Cancelling sends SIGTERM, which sudo passes on; SIGKILL would stop sudo and leave apt running. When something fails, `explain()` turns apt's output into one sentence, and **Details** shows the rest.
 
 If the download fails, `install_packages()` runs a full `apt-get update` and tries once more. The refresh above never fetches the Debian indexes, and recovery before 0.1.0-38 deleted them, so without this a package with a new Debian dependency can never install.
 

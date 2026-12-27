@@ -1,9 +1,10 @@
 #!/bin/sh
 # Fixture apt-get. In fixture-state/, `hold-<step>` pauses a step until the file is
 # removed, and `fail-<step>` holds the error it dies with. Steps: update, download, install.
+# `plan` is what a dry run prints.
 state="$(dirname "$0")/../fixture-state"
 case "$*" in
-  *" -s "*) exit 0 ;; # a dry run that plans nothing extra
+  *" -s "*) cat "$state/plan" 2>/dev/null; exit 0 ;; # a dry run
   *--download-only*) step=download ;;
   *install*) step=install ;;
   *update*) step=update ;;

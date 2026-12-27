@@ -6,6 +6,7 @@ from __future__ import annotations
 import subprocess
 import threading
 from pathlib import Path
+from typing import Callable
 
 import pytest
 
@@ -163,6 +164,10 @@ def test_the_screen_says_whether_the_restore_worked(
     def fail(names: list[str]) -> bool:
         return False
 
+    def ready(on_busy: Callable[[], None]) -> bool:
+        return True
+
+    monkeypatch.setattr(manager, "prepare", ready)
     monkeypatch.setattr(manager, "versions_before", versions_before)
     monkeypatch.setattr(manager, "download", succeed)
     monkeypatch.setattr(manager, "install", fail)
@@ -180,3 +185,39 @@ def test_the_screen_says_whether_the_restore_worked(
     assert finished.wait(5)
     assert restored == [{"pi-stomp": "1"}]
     assert last == [("Install failed", message)]
+
+
+def test_installs_never_ask_or_remove(paths: DevicePaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[list[str]] = []
+
+    def run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    manager = AptManager(paths)
+    manager.download(["foo"])
+    manager.install(["foo"])
+    manager.install_version("foo", "1")
+    assert len(ran) == 3
+    for cmd in ran:
+        assert "DEBIAN_FRONTEND=noninteractive" in cmd
+        assert "--no-remove" in cmd
+        assert "Dpkg::Options::=--force-confold" in cmd
+
+
+@pytest.mark.parametrize(("status", "repairs"), [("ii", False), ("iU", True)])
+def test_prepare_repairs_only_what_an_interrupted_install_broke(
+    paths: DevicePaths, monkeypatch: pytest.MonkeyPatch, status: str, repairs: bool
+) -> None:
+    dpkg = _Dpkg({"foo": (status, "1")})
+    ran: list[list[str]] = []
+
+    def run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        ran.append(cmd)
+        return dpkg.run(cmd, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert AptManager(paths).prepare(lambda: None)
+    assert any("--configure" in cmd for cmd in ran)
+    assert any("--fix-broken" in cmd for cmd in ran) is repairs

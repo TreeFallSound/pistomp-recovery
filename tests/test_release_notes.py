@@ -139,6 +139,15 @@ def test_install_counts_each_pass_over_the_packages() -> None:
             ],
             "Not enough space.",
         ),
+        (
+            [
+                "dpkg-deb: error: <decompress> subprocess was killed by signal (Killed)",
+                "Errors were encountered while processing:",
+                " /var/cache/apt/archives/app_2.deb",
+                "E: Sub-process /usr/bin/dpkg returned an error code (1)",
+            ],
+            "Ran out of memory.",
+        ),
         (["E: Something new"], ""),
         ([], ""),
     ],

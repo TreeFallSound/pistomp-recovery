@@ -260,6 +260,22 @@ class TestInstall:
         harness.wait_result("Could not set up mod-ui.")
         assert "Old versions restored." in harness.text()
 
+    def test_install_runs_out_of_memory(
+        self, harness: AppHarness, device: DeviceFixture, snapshot: Snapshot
+    ) -> None:
+        device.fail(
+            "install",
+            "dpkg-deb: error: <decompress> subprocess was killed by signal (Killed)\n"
+            "Errors were encountered while processing:\n"
+            " /var/cache/apt/archives/mod-ui_3.1-1_arm64.deb\n"
+            "E: Sub-process /usr/bin/dpkg returned an error code (1)\n",
+        )
+        _open_package(harness, "mod-ui")
+        harness.select("Install")
+        harness.wait_result("Ran out of memory.")
+        assert harness.text() == "Ran out of memory. Old versions restored. OK Details"
+        snapshot()
+
     def test_update_that_would_remove_a_package_is_refused(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Snapshot
     ) -> None:

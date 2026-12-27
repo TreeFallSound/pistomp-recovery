@@ -211,6 +211,7 @@ def test_installs_never_ask_or_remove(paths: DevicePaths, monkeypatch: pytest.Mo
     assert len(ran) == 4
     for cmd in ran:
         assert "DEBIAN_FRONTEND=noninteractive" in cmd
+        assert "DPKG_DEB_THREADS_MAX=1" in cmd
         assert "--no-remove" in cmd
         assert "Dpkg::Options::=--force-confold" in cmd
 

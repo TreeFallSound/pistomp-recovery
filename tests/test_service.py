@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +18,7 @@ from pistomp_recovery.service import (
     get_boot_mode,
     is_crash_result,
     restart_jack,
+    start_main_app,
 )
 
 
@@ -24,6 +26,20 @@ from pistomp_recovery.service import (
 def no_journal_triggers() -> Iterator[None]:
     with patch("pistomp_recovery.service.first_onfailure_unit", return_value=None):
         yield
+
+
+def _units(state: str | Callable[[str], str], result: str | Callable[[str], str]) -> Any:
+    def _states(names: list[str]) -> dict[str, tuple[str, str]]:
+        return {
+            name: (
+                state if isinstance(state, str) else state(name),
+                result if isinstance(result, str) else result(name),
+            )
+            for name in names
+        }
+
+    return patch("pistomp_recovery.service.unit_states", side_effect=_states)
+
 
 # ---------------------------------------------------------------------------
 # is_crash_result
@@ -106,15 +122,13 @@ def test_service_crashed_activating_clean() -> None:
 
 def test_diagnose_services_picks_first_failed() -> None:
     """The most foundational (earliest in the chain) failed service is reported."""
+    def _status(svc: str) -> str:
+        return "failed" if svc == "jack" else "inactive"
+
     with (
-        patch("pistomp_recovery.service.service_status") as mock_status,
-        patch("pistomp_recovery.service.service_last_result", return_value="exit-code"),
+        _units(_status, "exit-code"),
         patch("pistomp_recovery.service.service_journal", return_value="audio: no card"),
     ):
-        def _status(svc: str) -> str:
-            return "failed" if svc == "jack" else "inactive"
-
-        mock_status.side_effect = _status
         info = diagnose_services(["jack", "mod-host", "mod-ui", "mod-ala-pi-stomp"])
 
     assert info.boot_mode == BootMode.CRASH_RECOVERY
@@ -134,8 +148,7 @@ def test_diagnose_services_detects_crash_via_result() -> None:
         return "exit-code" if svc == "mod-ala-pi-stomp" else "success"
 
     with (
-        patch("pistomp_recovery.service.service_status", side_effect=_status),
-        patch("pistomp_recovery.service.service_last_result", side_effect=_result),
+        _units(_status, _result),
         patch("pistomp_recovery.service.service_journal", return_value=""),
     ):
         info = diagnose_services(["jack", "mod-host", "mod-ui", "mod-ala-pi-stomp"])
@@ -146,10 +159,7 @@ def test_diagnose_services_detects_crash_via_result() -> None:
 
 def test_diagnose_services_no_crash() -> None:
     """All services active → USER_RECOVERY, no failed service."""
-    with (
-        patch("pistomp_recovery.service.service_status", return_value="active"),
-        patch("pistomp_recovery.service.service_last_result", return_value="success"),
-    ):
+    with _units("active", "success"):
         info = diagnose_services(["jack", "mod-host", "mod-ui", "mod-ala-pi-stomp"])
 
     assert info.boot_mode == BootMode.USER_RECOVERY
@@ -169,8 +179,7 @@ def test_diagnose_services_detects_onfailure_race() -> None:
         return "exit-code" if svc == "mod-ala-pi-stomp" else "success"
 
     with (
-        patch("pistomp_recovery.service.service_status", side_effect=_status),
-        patch("pistomp_recovery.service.service_last_result", side_effect=_result),
+        _units(_status, _result),
         patch("pistomp_recovery.service.service_journal", return_value="Traceback ..."),
     ):
         info = diagnose_services(["jack", "mod-host", "mod-ui", "mod-ala-pi-stomp"])
@@ -202,8 +211,7 @@ def test_diagnose_services_activating_race_surfaces_as_crashed() -> None:
         return "success"
 
     with (
-        patch("pistomp_recovery.service.service_status", side_effect=_status),
-        patch("pistomp_recovery.service.service_last_result", side_effect=_result),
+        _units(_status, _result),
         patch("pistomp_recovery.service.service_journal", return_value="jack backend gone"),
     ):
         info = diagnose_services(["jack", "mod-host", "mod-ui", "mod-ala-pi-stomp"])
@@ -219,23 +227,18 @@ def test_diagnose_services_activating_race_surfaces_as_crashed() -> None:
 
 def test_get_boot_mode_crash_when_jack_stopped_after_crash() -> None:
     """get_boot_mode returns CRASH_RECOVERY even if jack is only 'inactive' post-crash."""
+    def _result(svc: str) -> str:
+        return "exit-code" if svc == "jack" else "success"
+
     with (
-        patch("pistomp_recovery.service.service_status", return_value="inactive"),
-        patch("pistomp_recovery.service.service_last_result") as mock_result,
+        _units("inactive", _result),
         patch("pistomp_recovery.service.service_journal", return_value=""),
     ):
-        def _result(svc: str) -> str:
-            return "exit-code" if svc == "jack" else "success"
-
-        mock_result.side_effect = _result
         assert get_boot_mode() == BootMode.CRASH_RECOVERY
 
 
 def test_get_boot_mode_user_recovery_when_all_clean() -> None:
-    with (
-        patch("pistomp_recovery.service.service_status", return_value="inactive"),
-        patch("pistomp_recovery.service.service_last_result", return_value="success"),
-    ):
+    with _units("inactive", "success"):
         assert get_boot_mode() == BootMode.USER_RECOVERY
 
 
@@ -257,8 +260,7 @@ def test_diagnose_crash_names_the_unit_that_failed_first() -> None:
         "mod-ala-pi-stomp": "success",
     }
     with (
-        patch("pistomp_recovery.service.service_status", return_value="active"),
-        patch("pistomp_recovery.service.service_last_result", side_effect=results.__getitem__),
+        _units("active", results.__getitem__),
         patch("pistomp_recovery.service.first_onfailure_unit", return_value="mod-host"),
         patch("pistomp_recovery.service.service_journal", side_effect=_log_named),
     ):
@@ -276,8 +278,7 @@ def test_diagnose_crash_keeps_the_result_when_the_journal_names_nothing() -> Non
         "mod-ala-pi-stomp": "success",
     }
     with (
-        patch("pistomp_recovery.service.service_status", return_value="active"),
-        patch("pistomp_recovery.service.service_last_result", side_effect=results.__getitem__),
+        _units("active", results.__getitem__),
         patch("pistomp_recovery.service.service_journal", return_value="log"),
     ):
         info = diagnose_crash()
@@ -311,3 +312,26 @@ def test_restart_jack_kills_first_when_the_unit_allows_it() -> None:
 
 def test_restart_jack_on_an_old_unit_does_not_kill() -> None:
     assert _restart_calls("\n") == [["sudo", "systemctl", "restart", "jack"]]
+
+
+# ---------------------------------------------------------------------------
+# start_main_app
+# ---------------------------------------------------------------------------
+
+
+def test_start_main_app_queues_the_units_that_stop_us_last() -> None:
+    calls: list[list[str]] = []
+
+    def _run(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    with patch("pistomp_recovery.service.subprocess.run", side_effect=_run):
+        assert start_main_app()
+
+    reset, start = calls
+    assert reset[:3] == ["sudo", "systemctl", "reset-failed"]
+    assert start[:4] == ["sudo", "systemctl", "start", "--no-block"]
+    assert start[4] == "jack"
+    assert start[-2:] == ["mod-ui", "mod-ala-pi-stomp"]
+    assert reset[3:] == start[4:]

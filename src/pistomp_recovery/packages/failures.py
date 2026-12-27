@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 _REASONS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"enough free space|No space left on device"), "Not enough space."),
+    (re.compile(r"killed by signal \(Killed\)"), "Ran out of memory."),
     (re.compile(r"Could not get lock|Unable to acquire the dpkg"), "Another install is running."),
     (
         re.compile(

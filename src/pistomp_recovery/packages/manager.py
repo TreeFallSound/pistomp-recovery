@@ -85,7 +85,14 @@ _LOCK_WAIT_S: float = 120.0
 _LOCK_POLL_S: float = 2.0
 _CHANGELOG_TIMEOUT_S: float = 30.0
 
-_NONINTERACTIVE = ["sudo", "env", "DEBIAN_FRONTEND=noninteractive", "LC_ALL=C"]
+_NONINTERACTIVE = [
+    "sudo",
+    "env",
+    "DEBIAN_FRONTEND=noninteractive",
+    "LC_ALL=C",
+    # Each thread buffers a whole 24 MB xz block, which can run a 512 MB Pi out of memory.
+    "DPKG_DEB_THREADS_MAX=1",
+]
 # Nobody can answer dpkg's question about an edited config file: keep the edit.
 _KEEP_EDITS = ["--force-confdef", "--force-confold"]
 

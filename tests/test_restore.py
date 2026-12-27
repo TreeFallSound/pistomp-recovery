@@ -6,12 +6,12 @@ from __future__ import annotations
 import subprocess
 import threading
 from pathlib import Path
-from typing import Callable
 
 import pytest
 
 from pistomp_recovery.backends_real import RealDataBackend
 from pistomp_recovery.device import DevicePaths
+from pistomp_recovery.packages import manager as manager_module
 from pistomp_recovery.packages.manager import AptManager
 
 NEW = "not-installed"
@@ -158,13 +158,13 @@ def test_the_screen_says_whether_the_restore_worked(
     def versions_before(names: list[str]) -> dict[str, str]:
         return {"pi-stomp": "1"}
 
-    def succeed(names: list[str]) -> bool:
+    def succeed(*_: object) -> bool:
         return True
 
-    def fail(names: list[str]) -> bool:
+    def fail(*_: object) -> bool:
         return False
 
-    def ready(on_busy: Callable[[], None]) -> bool:
+    def ready(*_: object) -> bool:
         return True
 
     monkeypatch.setattr(manager, "prepare", ready)
@@ -175,16 +175,16 @@ def test_the_screen_says_whether_the_restore_worked(
     finished = threading.Event()
     last: list[tuple[str, str]] = []
 
-    def progress(title: str, frac: float, status: str, done: bool) -> None:
+    def progress(title: str, frac: float, status: str, done: bool, **_: object) -> None:
         if done:
             last.append((title, status))
             finished.set()
 
-    RealDataBackend(manager, paths).install_packages(["pi-stomp"], progress)
+    RealDataBackend(manager, paths).install_packages(["pi-stomp"], progress, threading.Event())
 
     assert finished.wait(5)
     assert restored == [{"pi-stomp": "1"}]
-    assert last == [("Install failed", message)]
+    assert last == [("Install failed.", message)]
 
 
 def test_installs_never_ask_or_remove(paths: DevicePaths, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -194,12 +194,21 @@ def test_installs_never_ask_or_remove(paths: DevicePaths, monkeypatch: pytest.Mo
         ran.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
+    def stream(cmd: list[str], *_: object) -> bool:
+        ran.append(cmd)
+        return True
+
+    def ignore(_: object) -> None:
+        pass
+
     monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(manager_module, "_stream", stream)
     manager = AptManager(paths)
-    manager.download(["foo"])
-    manager.install(["foo"])
+    manager.download(["foo"], ignore, ignore, threading.Event())
+    manager.install(["foo"], ignore, ignore)
+    manager.install_exact({"foo": "1"}, ignore, ignore)
     manager.install_version("foo", "1")
-    assert len(ran) == 3
+    assert len(ran) == 4
     for cmd in ran:
         assert "DEBIAN_FRONTEND=noninteractive" in cmd
         assert "--no-remove" in cmd
@@ -218,6 +227,20 @@ def test_prepare_repairs_only_what_an_interrupted_install_broke(
         return dpkg.run(cmd, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert AptManager(paths).prepare(lambda: None)
+    assert AptManager(paths).prepare(lambda: None, threading.Event())
     assert any("--configure" in cmd for cmd in ran)
     assert any("--fix-broken" in cmd for cmd in ran) is repairs
+
+
+def test_cancelling_lets_sudo_stop_apt() -> None:
+    # SIGKILL would stop sudo and leave apt running behind it.
+    script = "trap 'echo stopped; exit 1' TERM; echo ready; while :; do sleep 0.01; done"
+    cancel = threading.Event()
+    lines: list[str] = []
+
+    def on_line(line: str) -> None:
+        lines.append(line)
+        cancel.set()
+
+    assert not manager_module._stream(["sh", "-c", script], on_line, cancel)
+    assert lines == ["ready"]

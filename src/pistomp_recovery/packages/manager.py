@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from pistomp_recovery.device import DEVICE, DevicePaths
+from pistomp_recovery.packages.apt_progress import AptProgress, Step
 
 logger = logging.getLogger(__name__)
 # `apt list` output lines (LANG=C). Three shapes matter:
@@ -82,6 +83,7 @@ def _pistomp_scope(
 # How long to wait for another package tool, and how often to look.
 _LOCK_WAIT_S: float = 120.0
 _LOCK_POLL_S: float = 2.0
+_CHANGELOG_TIMEOUT_S: float = 30.0
 
 _NONINTERACTIVE = ["sudo", "env", "DEBIAN_FRONTEND=noninteractive", "LC_ALL=C"]
 # Nobody can answer dpkg's question about an edited config file: keep the edit.
@@ -98,6 +100,8 @@ def _apt_install(*args: str) -> list[str]:
         "--no-remove",
         "-o",
         "DPkg::Lock::Timeout=60",
+        "-o",
+        "APT::Status-Fd=1",
         *(arg for force in _KEEP_EDITS for arg in ("-o", f"Dpkg::Options::={force}")),
         *args,
     ]
@@ -110,15 +114,18 @@ def _stream(
 ) -> bool:
     """Run ``cmd``, passing each non-empty output line to ``line_callback``.
 
-    Kills the process and returns False once ``cancel_event`` is set.
+    Stops the process and returns False once ``cancel_event`` is set.
     """
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    proc = subprocess.Popen(
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
     assert proc.stdout is not None
     fd = proc.stdout.fileno()
     buf = ""
     while True:
         if cancel_event is not None and cancel_event.is_set():
-            proc.kill()
+            # sudo passes SIGTERM on to apt. SIGKILL would leave apt running.
+            proc.terminate()
             proc.wait()
             return False
         r, _, _ = select.select([fd], [], [], 0.1)
@@ -198,7 +205,7 @@ class PackageManager(Protocol):
         """Return name→version for each tracked package ("not-installed" if absent)."""
         ...
 
-    def sync_db(self) -> bool:
+    def sync_db(self, cancel_event: threading.Event | None = None) -> bool:
         """Sync the package DB (apt-get update / pacman -Sy). Returns True on success."""
         ...
 
@@ -218,15 +225,15 @@ class PackageManager(Protocol):
         Packages in `names` that are not installed are reported with
         old_ver "not-installed" when the repo offers them, so OTA rollouts
         of brand-new packages surface here alongside upgrades of installed
-        ones.  Calls sync_db() lazily if it has not already been called this
-        session.
+        ones.  Reads the index of the last sync.
         """
         ...
 
-    def prepare(self, on_busy: Callable[[], None]) -> bool:
+    def prepare(self, on_busy: Callable[[], None], cancel_event: threading.Event) -> bool:
         """Finish any interrupted install, first waiting for other package tools.
 
-        Calls ``on_busy`` while it waits. Returns False if they never finished.
+        Calls ``on_busy`` while it waits. Returns False if they never finished, or
+        if ``cancel_event`` ended the wait.
         """
         ...
 
@@ -234,11 +241,25 @@ class PackageManager(Protocol):
         """The installed packages that installing ``names`` would remove."""
         ...
 
-    def download(self, names: list[str]) -> bool:
-        """Pre-download packages without installing. Returns True on success."""
+    def download(
+        self,
+        names: list[str],
+        on_step: Callable[[Step], None],
+        on_line: Callable[[str], None],
+        cancel_event: threading.Event,
+    ) -> bool:
+        """Pre-download packages without installing. Returns True on success.
+
+        Progress goes to ``on_step`` and other output to ``on_line``.
+        """
         ...
 
-    def install(self, names: list[str]) -> bool:
+    def install(
+        self,
+        names: list[str],
+        on_step: Callable[[Step], None],
+        on_line: Callable[[str], None],
+    ) -> bool:
         """Install packages from the remote repo. Returns True on success.
 
         Fails rather than remove a package, and keeps edited config files.
@@ -264,11 +285,14 @@ class PackageManager(Protocol):
         """Install a specific version of a package (for stamp/factory rollback)."""
         ...
 
-    def package_detail(self, name: str) -> list[str]:
-        """Return display lines for a package (description / first changelog entry).
+    def description(self, name: str) -> str:
+        """What a package is for, or "". Read from the last sync, without internet."""
+        ...
 
-        Reads from the local package-manager cache — no internet required.
-        Returns an empty list when nothing is available.
+    def changelogs(self, versions: dict[str, str]) -> dict[str, str]:
+        """Fetch the changelog of each package at the given version.
+
+        Packages whose changelog could not be fetched are left out.
         """
         ...
 
@@ -302,9 +326,6 @@ class PackageManager(Protocol):
 class PacmanManager:
     """PackageManager backed by pacman (Arch Linux / Arch Linux ARM)."""
 
-    def __init__(self) -> None:
-        self._synced: bool = False
-
     def list_installed(self, names: tuple[str, ...]) -> dict[str, str]:
         result: subprocess.CompletedProcess[str] = subprocess.run(
             ["pacman", "-Q"], capture_output=True, text=True, check=False
@@ -316,50 +337,18 @@ class PacmanManager:
                 all_pkgs[parts[0]] = parts[1].strip()
         return {name: all_pkgs.get(name, "not-installed") for name in names}
 
-    def sync_db(self) -> bool:
+    def sync_db(self, cancel_event: threading.Event | None = None) -> bool:
         result: subprocess.CompletedProcess[str] = subprocess.run(
             ["sudo", "pacman", "-Sy"], capture_output=True, check=False, text=True
         )
-        self._synced = True
         return result.returncode == 0
 
     def sync_db_restricted(
         self, line_callback: Callable[[str], None], cancel_event: threading.Event
     ) -> bool:
-        proc = subprocess.Popen(
-            ["sudo", "pacman", "-Sy"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        assert proc.stdout is not None
-        fd = proc.stdout.fileno()
-        buf = ""
-        while True:
-            if cancel_event.is_set():
-                proc.kill()
-                proc.wait()
-                return False
-            r, _, _ = select.select([fd], [], [], 0.1)
-            if fd in r:
-                chunk = os.read(fd, 4096).decode(errors="replace")
-                if not chunk:
-                    break
-                buf += chunk
-                while "\n" in buf:
-                    line, buf = buf.split("\n", 1)
-                    stripped = line.rstrip("\r")
-                    if stripped:
-                        line_callback(stripped)
-        if buf.rstrip("\r"):
-            line_callback(buf.rstrip("\r"))
-        proc.wait()
-        self._synced = True
-        return proc.returncode == 0
+        return _stream(["sudo", "pacman", "-Sy"], line_callback, cancel_event)
 
     def check_updates(self, names: tuple[str, ...]) -> list[tuple[str, str, str]]:
-        if not self._synced:
-            self.sync_db()
         result: subprocess.CompletedProcess[str] = subprocess.run(
             ["pacman", "-Qu", *names], capture_output=True, text=True, check=False
         )
@@ -380,33 +369,30 @@ class PacmanManager:
                     updates.append((name, "not-installed", avail))
         return updates
 
-    def prepare(self, on_busy: Callable[[], None]) -> bool:
+    def prepare(self, on_busy: Callable[[], None], cancel_event: threading.Event) -> bool:
         return True
 
     def would_remove(self, names: list[str]) -> tuple[str, ...]:
         return ()
 
-    def download(self, names: list[str]) -> bool:
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-            ["sudo", "pacman", "-Sw", "--noconfirm", "--needed", *names],
-            capture_output=True,
-            text=True,
+    def download(
+        self,
+        names: list[str],
+        on_step: Callable[[Step], None],
+        on_line: Callable[[str], None],
+        cancel_event: threading.Event,
+    ) -> bool:
+        return _stream(
+            ["sudo", "pacman", "-Sw", "--noconfirm", "--needed", *names], on_line, cancel_event
         )
-        if result.returncode != 0:
-            logger.error("pacman download failed: %s", result.stderr)
-            return False
-        return True
 
-    def install(self, names: list[str]) -> bool:
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-            ["sudo", "pacman", "-S", "--noconfirm", "--needed", *names],
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode != 0:
-            logger.error("pacman install failed: %s", result.stderr)
-            return False
-        return True
+    def install(
+        self,
+        names: list[str],
+        on_step: Callable[[Step], None],
+        on_line: Callable[[str], None],
+    ) -> bool:
+        return _stream(["sudo", "pacman", "-S", "--noconfirm", "--needed", *names], on_line)
 
     def versions_before(self, names: list[str]) -> dict[str, str]:
         return self.list_installed(tuple(names))
@@ -418,14 +404,17 @@ class PacmanManager:
             if not self.install_version(name, version)
         )
 
-    def package_detail(self, name: str) -> list[str]:
+    def changelogs(self, versions: dict[str, str]) -> dict[str, str]:
+        return {}
+
+    def description(self, name: str) -> str:
         result: subprocess.CompletedProcess[str] = subprocess.run(
             ["pacman", "-Si", name], capture_output=True, text=True, check=False
         )
         for line in result.stdout.split("\n"):
             if line.startswith("Description"):
-                return [line.split(":", 1)[1].strip()]
-        return []
+                return line.split(":", 1)[1].strip()
+        return ""
 
     def install_version(self, name: str, version: str) -> bool:
         cache = Path("/var/cache/pacman/pkg")
@@ -518,7 +507,6 @@ class AptManager:
     """PackageManager backed by apt/dpkg (Debian, Raspbian, Ubuntu)."""
 
     def __init__(self, paths: DevicePaths = DEVICE) -> None:
-        self._synced: bool = False
         self._paths: DevicePaths = paths
 
     def list_installed(self, names: tuple[str, ...]) -> dict[str, str]:
@@ -538,12 +526,8 @@ class AptManager:
                     installed[pkg] = version
         return {name: installed.get(name, "not-installed") for name in names}
 
-    def sync_db(self) -> bool:
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-            ["sudo", "apt-get", "update", "-qq"], capture_output=True, check=False, text=True
-        )
-        self._synced = True
-        return result.returncode == 0
+    def sync_db(self, cancel_event: threading.Event | None = None) -> bool:
+        return _stream([*_NONINTERACTIVE, "apt-get", "update"], logger.debug, cancel_event)
 
     def sync_db_restricted(
         self, line_callback: Callable[[str], None], cancel_event: threading.Event
@@ -558,14 +542,21 @@ class AptManager:
             if scope is None:
                 line_callback("No pistomp apt sources found.")
                 return False
-            ok = _stream(
-                ["sudo", "apt-get", "update", *scope, "-o", "APT::Get::List-Cleanup=0"],
+            # By default apt exits 0 when it can't reach a server.
+            return _stream(
+                [
+                    *_NONINTERACTIVE,
+                    "apt-get",
+                    "update",
+                    *scope,
+                    "-o",
+                    "APT::Get::List-Cleanup=0",
+                    "-o",
+                    "APT::Update::Error-Mode=any",
+                ],
                 line_callback,
                 cancel_event,
             )
-        if not cancel_event.is_set():
-            self._synced = True
-        return ok
 
     def sync_all_streaming(self, line_callback: Callable[[str], None]) -> bool:
         """``apt-get update`` over every source, streaming its output.
@@ -573,12 +564,13 @@ class AptManager:
         Unlike sync_db_restricted, this drops the index files of a suite
         whose list was removed, so apt stops offering its versions.
         """
-        ok = _stream(["sudo", "apt-get", "update"], line_callback)
-        self._synced = True
-        return ok
+        return _stream([*_NONINTERACTIVE, "apt-get", "update"], line_callback)
 
     def install_exact(
-        self, versions: dict[str, str], line_callback: Callable[[str], None]
+        self,
+        versions: dict[str, str],
+        on_step: Callable[[Step], None],
+        on_line: Callable[[str], None],
     ) -> bool:
         """Install each package at exactly the given version, downgrading or
         reinstalling as needed, in one transaction so their dependencies on
@@ -590,12 +582,10 @@ class AptManager:
                 "--allow-downgrades",
                 *(f"{name}={version}" for name, version in sorted(versions.items())),
             ),
-            line_callback,
+            AptProgress(on_step, on_line),
         )
 
     def check_updates(self, names: tuple[str, ...]) -> list[tuple[str, str, str]]:
-        if not self._synced:
-            self.sync_db()
         # `apt list` (not --upgradeable) also reports available-but-not-
         # installed packages, which is how a brand-new repo package reaches
         # already-deployed devices. Both shapes are matched in one pass.
@@ -626,7 +616,7 @@ class AptManager:
                 updates.append((m.group(1), "not-installed", m.group(3)))
         return updates
 
-    def prepare(self, on_busy: Callable[[], None]) -> bool:
+    def prepare(self, on_busy: Callable[[], None], cancel_event: threading.Event) -> bool:
         # apt refuses to run at all until dpkg has finished an interrupted install.
         cmd = [*_NONINTERACTIVE, "dpkg", *_KEEP_EDITS, "--configure", "-a"]
         deadline = time.monotonic() + _LOCK_WAIT_S
@@ -642,7 +632,8 @@ class AptManager:
                 logger.error("gave up waiting: %s", result.stderr.strip())
                 return False
             on_busy()
-            time.sleep(_LOCK_POLL_S)
+            if cancel_event.wait(_LOCK_POLL_S):
+                return False
         # Power lost while unpacking can leave a package half-copied or missing a
         # dependency. apt repairs that only when asked for no package by name.
         if self._half_installed():
@@ -663,28 +654,27 @@ class AptManager:
         )
         return result.stdout.splitlines()
 
-    def download(self, names: list[str]) -> bool:
-        result: subprocess.CompletedProcess[str] = subprocess.run(
+    def download(
+        self,
+        names: list[str],
+        on_step: Callable[[Step], None],
+        on_line: Callable[[str], None],
+        cancel_event: threading.Event,
+    ) -> bool:
+        return _stream(
             _apt_install("--reinstall", "--download-only", *names),
-            capture_output=True,
-            text=True,
+            AptProgress(on_step, on_line),
+            cancel_event,
         )
-        if result.returncode != 0:
-            logger.error("apt download failed: %s", result.stderr)
-            return False
-        return True
 
-    def install(self, names: list[str]) -> bool:
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-            # A new package cut off mid-copy already counts as this version to apt.
-            _apt_install("--reinstall", *names),
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode != 0:
-            logger.error("apt install failed: %s", result.stderr)
-            return False
-        return True
+    def install(
+        self,
+        names: list[str],
+        on_step: Callable[[Step], None],
+        on_line: Callable[[str], None],
+    ) -> bool:
+        # A new package cut off mid-copy already counts as this version to apt.
+        return _stream(_apt_install("--reinstall", *names), AptProgress(on_step, on_line))
 
     def versions_before(self, names: list[str]) -> dict[str, str]:
         # Simulated, because installing one package can upgrade others.
@@ -777,27 +767,43 @@ class AptManager:
             return False
         return True
 
-    def package_detail(self, name: str) -> list[str]:
+    def description(self, name: str) -> str:
         result: subprocess.CompletedProcess[str] = subprocess.run(
             ["apt-cache", "show", "--no-all-versions", name],
             capture_output=True,
             text=True,
             check=False,
         )
-        lines: list[str] = []
-        in_desc = False
-        for line in result.stdout.split("\n"):
+        for line in result.stdout.splitlines():
             if line.startswith("Description"):
-                in_desc = True
-                short = line.split(":", 1)[1].strip()
-                if short:
-                    lines.append(short)
-            elif in_desc:
-                if not line.startswith(" "):
-                    break
-                stripped = line[1:]
-                lines.append("" if stripped == "." else stripped)
-        return lines
+                return line.split(":", 1)[1].strip()
+        return ""
+
+    def changelogs(self, versions: dict[str, str]) -> dict[str, str]:
+        with tempfile.TemporaryDirectory(prefix="pistomp-changelogs-") as tmp:
+            try:
+                subprocess.run(
+                    [
+                        "apt-get",
+                        "changelog",
+                        "--download-only",
+                        "-o",
+                        "Acquire::Retries=0",
+                        *(f"{name}={version}" for name, version in versions.items()),
+                    ],
+                    cwd=tmp,
+                    capture_output=True,
+                    timeout=_CHANGELOG_TIMEOUT_S,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                logger.warning("Fetching changelogs timed out")
+            found = {name: Path(tmp) / f"{name}.changelog" for name in versions}
+            return {
+                name: path.read_text(errors="replace")
+                for name, path in found.items()
+                if path.exists()
+            }
 
     def discover_packages(
         self, origin: str, lists_dir: str | None = None

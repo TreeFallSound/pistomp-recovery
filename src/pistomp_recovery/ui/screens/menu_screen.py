@@ -7,7 +7,7 @@ from pistomp_recovery.ui.colors import ColorName
 from pistomp_recovery.ui.grid import COLS, ROWS, Canvas, Grid
 from pistomp_recovery.ui.screens import Screen
 from pistomp_recovery.ui.widgets.confirm_dialog import ConfirmDialog
-from pistomp_recovery.ui.widgets.header import Header
+from pistomp_recovery.ui.widgets.header import ICON_CANCEL, Header
 from pistomp_recovery.ui.widgets.misc import Box, InputEvent
 from pistomp_recovery.ui.widgets.text import ProgressBar, StatusLine
 
@@ -51,6 +51,8 @@ class MenuScreen(Screen):
         self._mode: str = mode
         self._domain: str = domain
         self._reload_callback: Callable[[], None] | None = reload_callback
+        self._progress_hint: str = ""
+        self._on_cancel: Callable[[], None] | None = None
         self._progress_bar: ProgressBar = ProgressBar(Box(2, 7, COLS - 4, 1))
         self._status: StatusLine = StatusLine(Box(1, ROWS - 1, COLS - 2, 1))
         self._nav: list[NavPos] = []
@@ -93,7 +95,7 @@ class MenuScreen(Screen):
                 for ti, target in enumerate(row.targets):
                     if target.enabled:
                         nav.append((r, ti))
-            elif row.selectable:
+            elif row.selectable and not row.continues:
                 nav.append((r, -1))
         self._nav = nav
         self._sel = 0
@@ -114,19 +116,40 @@ class MenuScreen(Screen):
     # -- progress -----------------------------------------------------------
 
     def set_progress(
-        self, title: str, progress: float, status: str, done: bool = False
+        self,
+        title: str,
+        progress: float,
+        status: str,
+        *,
+        on_cancel: Callable[[], None] | None = None,
+        hint: str = "",
     ) -> None:
-        """Show a running step, or once ``done``, its result in a popup."""
-        if done:
-            text = f"{title}\n{status}" if status else title
-            self._status_text = ""
-            self._confirm_dialog = ConfirmDialog(text, self._dismiss_result, None)
-            self._state = "CONFIRM"
-            return
-        self._state = "PROGRESS"
+        """Show a running step, with Cancel focused if it has ``on_cancel``.
+
+        A click does nothing in a step without one, so that a late click on
+        Cancel can't land on something else.
+        """
         self._progress_title = title
         self._progress_bar.set_progress(progress)
         self._status_text = status
+        self._on_cancel = on_cancel
+        self._progress_hint = hint
+        self._state = "PROGRESS"
+
+    def show_result(self, title: str, status: str = "", action: Target | None = None) -> None:
+        """End the progress screen with a popup. OK reloads the menu.
+
+        ``action`` adds a second button, which leaves the popup open.
+        """
+        text = f"{title}\n{status}" if status else title
+        self._status_text = ""
+        if action is None:
+            self._confirm_dialog = ConfirmDialog(text, self._dismiss_result, None)
+        else:
+            self._confirm_dialog = ConfirmDialog(
+                text, action.on_select, self._dismiss_result, labels=("OK", action.label)
+            )
+        self._state = "CONFIRM"
 
     def _dismiss_result(self) -> None:
         self._confirm_dialog = None
@@ -183,10 +206,26 @@ class MenuScreen(Screen):
         if r < 0:
             return
         lines: int = self._content_lines()
-        if r < self._scroll:
-            self._scroll = r
-        elif r >= self._scroll + lines:
-            self._scroll = r - lines + 1
+        last: int = self._block_end(r) - 1
+        # Headings can't be selected, so bring them in with the row below them.
+        first: int = r
+        while first > 0 and last - first < lines - 1 and self._is_heading(first - 1):
+            first -= 1
+        if first < self._scroll:
+            self._scroll = first
+        elif last >= self._scroll + lines:
+            self._scroll = last - lines + 1
+
+    def _is_heading(self, r: int) -> bool:
+        row = self._rows[r]
+        return not row.targets and not row.selectable
+
+    def _block_end(self, r: int) -> int:
+        """The row after the last one that belongs to the stop at row ``r``."""
+        end = r + 1
+        while end < len(self._rows) and self._rows[end].continues:
+            end += 1
+        return end
 
     # -- input --------------------------------------------------------------
 
@@ -194,6 +233,10 @@ class MenuScreen(Screen):
         if self._state == "TAIL":
             return self._handle_tail_event(event)
         if self._state == "PROGRESS":
+            if event == InputEvent.CLICK and self._on_cancel is not None:
+                on_cancel, self._on_cancel = self._on_cancel, None
+                self._progress_title = "Cancelling"
+                on_cancel()
             return [Box(0, 0, COLS, ROWS)]
         if self._state == "CONFIRM":
             if self._confirm_dialog is not None:
@@ -265,9 +308,8 @@ class MenuScreen(Screen):
             return Box(0, 0, COLS, 1)
         r: int = pos[0]
         y: int = self._content_top() + (r - self._scroll)
-        if y < self._content_top() or y >= self._content_top() + self._content_lines():
-            return Box(0, 0, 0, 0)
-        return Box(0, y, COLS, 1)
+        visible = Box(0, y, COLS, self._block_end(r) - r).clip(self._content_rect())
+        return visible if visible is not None else Box(0, 0, 0, 0)
 
     def _content_rect(self) -> Box:
         return Box(0, self._content_top(), COLS, self._content_lines())
@@ -299,9 +341,17 @@ class MenuScreen(Screen):
         self._confirm_dialog = ConfirmDialog(text, None, None)
         self._state = "CONFIRM"
 
-    def open_notice(self, text: str) -> None:
-        """Show ``text`` in a popup with an OK button."""
-        self._confirm_dialog = ConfirmDialog(text, self.close_dialog, None)
+    def open_notice(self, text: str, action: Target | None = None) -> None:
+        """Show ``text`` in a popup with OK and, if given, a button for ``action``."""
+        if action is None:
+            self._confirm_dialog = ConfirmDialog(text, self.close_dialog, None)
+        else:
+            self._confirm_dialog = ConfirmDialog(
+                text,
+                lambda: self._do_confirm(action),
+                self.close_dialog,
+                labels=("OK", action.label),
+            )
         self._state = "CONFIRM"
 
     def _do_confirm(self, target: Target) -> None:
@@ -342,10 +392,14 @@ class MenuScreen(Screen):
 
     def _draw_progress(self, canvas: Canvas) -> None:
         canvas.text(Box(0, 3, COLS, 1), self._progress_title, "text", h="center")
+        canvas.text(Box(0, 5, COLS, 1), self._status_text, "text_dim", h="center")
         self._progress_bar.draw(canvas)
-        if self._status_text:
-            self._status.set_text(self._status_text)
-            self._status.draw(canvas)
+        if self._on_cancel is not None:
+            button = Box((COLS - len(ICON_CANCEL)) // 2 - 1, 11, len(ICON_CANCEL) + 2, 1)
+            canvas.fill(button, " ", "sel_fg", "sel_bg")
+            canvas.text(button, ICON_CANCEL, "sel_fg", h="center")
+        elif self._progress_hint:
+            canvas.text(Box(0, 11, COLS, 1), self._progress_hint, "warning", h="center")
 
     def _draw_tail(self, canvas: Canvas) -> None:
         self._header.draw(canvas, icon_selected=self._tail_on_header)
@@ -370,11 +424,12 @@ class MenuScreen(Screen):
         lines: int = self._content_lines()
         end: int = min(self._scroll + lines, len(self._rows))
         sel_pos: NavPos = self._nav[self._sel]
+        sel_end: int = self._block_end(sel_pos[0]) if sel_pos != HEADER else 0
 
         for r in range(self._scroll, end):
             row: Row = self._rows[r]
             y: int = top + (r - self._scroll)
-            row_selected: bool = sel_pos[0] == r
+            row_selected: bool = sel_pos[0] <= r < sel_end
 
             if row_selected and not row.targets:
                 canvas.fill(Box(0, y, COLS, 1), " ", "sel_fg", "sel_bg")
@@ -384,7 +439,7 @@ class MenuScreen(Screen):
                 if row_selected and not row.targets:
                     prefix_color: ColorName = "sel_fg"
                 else:
-                    prefix_color = "disabled" if row.separator else "text"
+                    prefix_color = "disabled" if row.separator else row.prefix_color
                 if row.selectable:
                     text = row.prefix[self._hscroll : self._hscroll + COLS - 2]
                     canvas.text(Box(1, y, COLS - 2, 1), text, prefix_color)
@@ -397,6 +452,12 @@ class MenuScreen(Screen):
                     canvas.text(Box(x, y, 4, 1), SEP, "text_dim")
                     x += len(SEP)
                 x = self._draw_target(canvas, target, x, y, selected=sel_pos == (r, ti))
+
+            if row.spans:
+                x = COLS - 1 - sum(len(text) for text, _ in row.spans) if row.prefix else 1
+                for text, color in row.spans:
+                    canvas.text(Box(x, y, len(text), 1), text, color)
+                    x += len(text)
 
             if row.right and not row.selectable:
                 rw: int = len(row.right)

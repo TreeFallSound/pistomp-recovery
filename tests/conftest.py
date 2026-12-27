@@ -15,6 +15,7 @@ import shutil
 import stat
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Generator, Iterator
 from unittest.mock import MagicMock
@@ -25,14 +26,18 @@ from PIL import Image
 
 from pistomp_recovery.app import RecoveryAppCore
 from pistomp_recovery.backends import AppBackends, DisplayBackend, InputBackend
-from pistomp_recovery.backends_real import RealDataBackend, make_real_backends
+from pistomp_recovery.backends_real import make_real_backends
 from pistomp_recovery.device import DevicePaths
 from pistomp_recovery.facet import clear_facets
+from pistomp_recovery.packages import versions
 from pistomp_recovery.service import BootMode, CrashInfo
 from pistomp_recovery.ui.grid import CELL_H, CELL_W, COLS, ROWS, Grid
 from pistomp_recovery.ui.raster import rasterise
 from pistomp_recovery.ui.screens.menu_screen import MenuScreen as MS
 from pistomp_recovery.ui.widgets.misc import Box, InputEvent
+
+# The day the fixture's packages were captured, on a pedal in Toronto.
+NOW = datetime(2026, 12, 26, 11, 0, tzinfo=timezone(timedelta(hours=-5)))
 
 PROJECT_ROOT = Path(__file__).parent.parent
 _TESTS_DIR = Path(__file__).parent
@@ -455,13 +460,14 @@ def harness(
     device: DeviceFixture,
     fake_display: FakeDisplayBackend,
     fake_input: FakeInputBackend,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Generator[AppHarness, None, None]:
     """The real app with real backends on the device fixture and injected input."""
     device.make_initialised_pedalboards()
     backends = make_real_backends(device.paths, display=fake_display, input=fake_input)
-    # Otherwise has_internet() asks the machine running the tests.
-    assert isinstance(backends.data, RealDataBackend)
-    backends.data._internet = True
+    # Otherwise these ask the machine running the tests.
+    monkeypatch.setattr(backends.data, "has_internet", lambda: True)
+    monkeypatch.setattr(versions, "_now", lambda: NOW)
     # The device's repos already hold a known-good stamp and factory baseline.
     from pistomp_recovery.facet import all_facets
 
@@ -579,7 +585,6 @@ __all__ = [
     "FakeDisplayBackend",
     "FakeEncoder",
     "FakeInputBackend",
-    "RealDataBackend",
     "assert_snapshot",
     "run_fixture",
     "screen_text",

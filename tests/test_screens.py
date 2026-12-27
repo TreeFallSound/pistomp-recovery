@@ -284,6 +284,17 @@ class TestAudioCardMenu:
         assert "\ndtoverlay=hifiberry-dacplusadc\n" in cfg
         assert "\ndtoverlay=iqaudio-codec\n" not in cfg
 
+    @pytest.mark.parametrize("label", ["Reboot", "Power Off"])
+    def test_leaving_can_be_dismissed_if_systemd_refuses(
+        self, harness: AppHarness, snapshot: Callable[..., None], label: str
+    ) -> None:
+        harness.select(label)
+        harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
+        snapshot("leaving")
+        harness.inject(InputEvent.CLICK)
+        snapshot("dismissed")
+        assert label in harness.nav_labels()
+
     def test_reset_audio_to_hat_failure_shows_error(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:
@@ -383,7 +394,7 @@ def test_channel_confirm_text() -> None:
     assert confirm("stable", "testing") == (
         "Switch to Testing?\nPre-release packages may have bugs."
     )
-    assert confirm("testing", "unstable").startswith("Switch to Unstable?\nUntested")
+    assert confirm("testing", "unstable").startswith("Switch to Unstable?\nUnstable releases")
     assert confirm("unstable", "testing") == (
         "Switch to Testing?\nNewer or modified packages will be reverted."
     )
@@ -443,7 +454,7 @@ class TestConfirmAndProgress:
         snapshot("progress")
         harness.inject(InputEvent.RIGHT, InputEvent.CLICK, InputEvent.LONG_CLICK)
         assert screen._state == "PROGRESS"
-        screen.set_progress("Update complete", 1.0, "Done.", done=True)
+        screen.show_result("Update complete", "Done.")
         harness.redraw()
         assert "Update complete" in harness.text()
         snapshot("done")

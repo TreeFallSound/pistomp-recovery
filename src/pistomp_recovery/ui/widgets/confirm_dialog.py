@@ -15,7 +15,8 @@ class ConfirmDialog:
     """Modal DOS-style dialog: opaque double-line box with a drop shadow.
 
     Text is word-wrapped in columns; the box grows to fit the longest line up
-    to ``_MAX_COLS``. The focused button is reverse video. With
+    to ``_MAX_COLS``. The focused button is reverse video; the first is the one
+    that cancels. ``labels`` renames the two buttons. With
     ``on_cancel=None`` it shows a single OK button; with ``on_confirm=None`` too,
     no button, and only its owner can close it. Intercepts all input until
     dismissed.
@@ -24,12 +25,14 @@ class ConfirmDialog:
     def __init__(
         self,
         title: str,
-        on_confirm: Callable[[], None] | None,
+        on_confirm: Callable[[], object] | None,
         on_cancel: Callable[[], None] | None,
+        labels: tuple[str, str] = ("No", "Yes"),
     ) -> None:
         self._title: str = title
-        self._on_confirm: Callable[[], None] | None = on_confirm
+        self._on_confirm: Callable[[], object] | None = on_confirm
         self._on_cancel: Callable[[], None] | None = on_cancel
+        self._labels: tuple[str, str] = labels
         self._confirmed: bool = False
         self._lines: list[str] = []
         self._width: int = _AIM_COLS
@@ -91,8 +94,9 @@ class ConfirmDialog:
         if self._on_cancel is None:
             self._draw_button(canvas, r, "OK", COLS // 2, btn_y, True)
         else:
-            self._draw_button(canvas, r, "No", r.x + r.w // 4, btn_y, not self._confirmed)
-            self._draw_button(canvas, r, "Yes", r.x + 3 * r.w // 4, btn_y, self._confirmed)
+            no, yes = self._labels
+            self._draw_button(canvas, r, no, r.x + r.w // 4, btn_y, not self._confirmed)
+            self._draw_button(canvas, r, yes, r.x + 3 * r.w // 4, btn_y, self._confirmed)
 
     @staticmethod
     def _draw_button(

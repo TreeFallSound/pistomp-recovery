@@ -1,0 +1,32 @@
+pi-stomp (3.4.2-0) trixie; urgency=medium
+
+  * 3.4.2: the System menu is a grid of tiles. The metronome no longer aborts with free(): invalid pointer when pi-Stomp stops. On a Pi 5, first boot sets the bootloader to power off on halt.
+
+ -- pi-Stomp <noreply@github.com>  Thu, 17 Dec 2026 04:50:08 +0000
+
+pi-stomp (3.4.1-0) trixie; urgency=medium
+
+  * 3.4.1: pi-Stomp retries a busy LCD pin claim, which the unit below needs now that it posts no handoff. Depend on lcd-splash (>= 1.0-23~pre5), whose daemon gives the pins up when pi-Stomp claims them.
+  * Boot splash: post the app stage and hand the panel over instead of painting an image.
+  * Boot splash: no handoff before the app starts; the splash animates until the app claims the panel's pins.
+
+ -- pi-Stomp <noreply@github.com>  Mon, 14 Dec 2026 02:45:44 +0000
+
+pi-stomp (3.4.0-0) trixie; urgency=medium
+
+  * 3.4.0: the metronome and the Bluetooth menu.
+  * Depend on pistomp-bluetooth (>= 1.0.0-3) so existing devices receive the Bluetooth capability over OTA, not only fresh images. 1.0.0-2 excludes bluetoothd's policy plugin, so the daemon no longer powers the radio and connects devices before pi-Stomp has registered its pairing agent. 1.0.0-3 removes the /etc drop-in that 1.0.0-1~pre2 left behind: /etc shadows /usr/lib for the same unit name, so without it an upgraded device keeps the stale ExecStart and the app reports the package as unusable.
+
+ -- pi-Stomp <noreply@github.com>  Sun, 13 Dec 2026 20:49:10 +0000
+
+pi-stomp (3.3.3-0) trixie; urgency=medium
+
+  * Stop seeding ALSA card state at startup: firstboot, the recovery
+    Audio Card menu, and Factory Reset now seed the known-good state via
+    pistomp-audio's seed.sh before JACK starts. The app keeps runtime
+    mixer control and debounced state persistence only.
+  * util/change-audio-card.sh forwards to seed.sh after flipping the
+    dtoverlay; the documented manual card-switch path keeps working.
+  * Depends: pistomp-audio (>= 1.1.0-1), which ships seed.sh.
+
+ -- pi-Stomp <noreply@github.com>  Wed, 16 Sep 2026 03:54:22 +0000

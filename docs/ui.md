@@ -23,9 +23,9 @@ Nearly everything is a `MenuScreen` with a list of `Row`s, each holding zero or 
 - **Every menu has a header icon**: back, or exit on the main menu. That is how a player leaves. A long press is not a way back, except in the log view.
 - **After an action, refresh in place** with a `reload_callback`. A list that is now empty closes itself.
 
-A menu is in one of four states: `LIST`, `CONFIRM`, `PROGRESS` (a bar while something runs) or `TAIL` (live command output that can be cancelled). `set_progress()` and `set_tail()` enter the last two. The final `set_progress(done=True)` shows the result in a popup with OK, and dismissing it reloads the menu. For short work that needs no bar, `open_busy()` shows a box with no button; end it with `close_dialog()`, or with `open_notice()` for a result with OK.
+A menu is in one of four states: `LIST`, `CONFIRM`, `PROGRESS` (a bar while something runs, with Cancel when it can be stopped) or `TAIL` (live command output that can be cancelled). `set_progress()` and `set_tail()` enter the last two. `show_result()` ends a `PROGRESS` with a popup, and dismissing it reloads the menu. When Cancel goes away nothing takes its focus, so a late click does nothing. For short work that needs no bar, `open_busy()` shows a box with no button; end it with `close_dialog()`, or with `open_notice()` for a result with OK.
 
-Tweak knobs scroll long text sideways.
+Tweak knobs scroll long text sideways. Text that wraps, such as release notes, is one stop per paragraph: the first `Row` is `selectable` and the rest are `continues`.
 
 ## Tests
 

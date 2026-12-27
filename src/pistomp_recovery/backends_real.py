@@ -15,6 +15,7 @@ from typing import Callable
 
 from pistomp_recovery import audio_card, privileged
 from pistomp_recovery.backends import (
+    CANCELLED,
     AppBackends,
     DataBackend,
     DisplayBackend,
@@ -40,14 +41,19 @@ from pistomp_recovery.hardware.lcd import LcdSpi
 from pistomp_recovery.hardware.switch import AdcSwitch, GpioSwitch, Switch
 from pistomp_recovery.hardware.tweak_pot import TweakInput, TweakPot
 from pistomp_recovery.hardware.version import is_v2, tweak_adc_channels
-from pistomp_recovery.items import Item
+from pistomp_recovery.items import Item, PackageUpdate
 from pistomp_recovery.packages import channel
+from pistomp_recovery.packages.apt_progress import Step
+from pistomp_recovery.packages.changelog import PackageNotes, releases_between
+from pistomp_recovery.packages.failures import explain
 from pistomp_recovery.packages.manager import (
     AptManager,
     PackageManager,
     detect_package_manager,
     offered_versions,
 )
+from pistomp_recovery.packages.packages import with_update_all
+from pistomp_recovery.packages.versions import version_label
 from pistomp_recovery.service import (
     CrashInfo,
     diagnose_crash,
@@ -66,6 +72,10 @@ logger = logging.getLogger(__name__)
 
 # Characters of an apt output line that fit the progress status line.
 _STATUS_COLS: int = 38
+
+# How far along an update is when its download ends, and when its install does.
+_DOWNLOAD_END: float = 0.5
+_INSTALL_END: float = 0.95
 
 
 def _seed_alsa_state(name: str, paths: DevicePaths = DEVICE) -> bool:
@@ -94,6 +104,18 @@ def _apt_status(
         progress(title, frac, line[:_STATUS_COLS], False)
 
     return on_line
+
+
+def _step_status(
+    progress: ProgressCallback, title: str, start: float, end: float
+) -> Callable[[Step], None]:
+    """A step callback that shows apt's steps under ``title``, from ``start`` to ``end``."""
+
+    def on_step(step: Step) -> None:
+        status = f"{step.title} {step.detail}".strip()
+        progress(title, start + (end - start) * step.frac, status[:_STATUS_COLS], False)
+
+    return on_step
 
 
 def _restart_services(packages: list[str], progress: ProgressCallback) -> bool:
@@ -188,7 +210,6 @@ class RealDataBackend(DataBackend):
     def __init__(self, manager: PackageManager, paths: DevicePaths = DEVICE) -> None:
         self._manager = manager
         self._paths: DevicePaths = paths
-        self._internet: bool | None = None
         self._update_items: list[Item] | None = None
         self._setup_lock: threading.Lock = threading.Lock()
         self._registered: bool = False
@@ -207,16 +228,11 @@ class RealDataBackend(DataBackend):
         self._all_facets()
 
     def has_internet(self) -> bool:
-        if self._internet is None:
-            try:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(2.0)
-                sock.connect(("8.8.8.8", 53))
-                sock.close()
-                self._internet = True
-            except OSError:
-                self._internet = False
-        return self._internet
+        try:
+            socket.create_connection(("8.8.8.8", 53), timeout=2.0).close()
+        except OSError:
+            return False
+        return True
 
     def _fetch_update_items(self) -> list[Item]:
         """Run check_updates() and return the resulting Item list (no cache read/write)."""
@@ -228,29 +244,36 @@ class RealDataBackend(DataBackend):
                 logger.debug("Could not query system updates", exc_info=True)
         return out
 
-    def refresh_package_db(self) -> None:
-        if not self.has_internet():
-            return
-        self._manager.sync_db()
-        # Pre-fetch and cache so domain_items() is instant after the sync.
-        self._update_items = self._fetch_update_items()
-
     def refresh_package_db_streaming(
         self, line_callback: Callable[[str], None], cancel_event: threading.Event
-    ) -> None:
+    ) -> bool:
         if not self.has_internet():
             line_callback("No internet connection.")
-            return
+            return False
         ok = self._manager.sync_db_restricted(line_callback, cancel_event)
         if cancel_event.is_set():
-            return
-        if not ok:
-            line_callback("Package index sync failed.")
-            return
+            return False
         self._update_items = self._fetch_update_items()
+        return ok
 
-    def package_detail(self, name: str) -> list[str]:
-        return self._manager.package_detail(name)
+    def _offered(self, packages: list[str]) -> list[PackageUpdate]:
+        offered = {it.name: it.update for it in self._update_items or [] if it.update}
+        return [offered[name] for name in packages if name in offered]
+
+    def whats_new(self, packages: list[str]) -> list[PackageNotes]:
+        updates = self._offered(packages)
+        upgrades = {u.name: u.new_version for u in updates if u.old_version}
+        logs = self._manager.changelogs(upgrades) if upgrades and self.has_internet() else {}
+        notes: list[PackageNotes] = []
+        for u in updates:
+            if not u.old_version:
+                notes.append(PackageNotes(u, description=self._manager.description(u.name)))
+            elif u.name in logs:
+                releases = releases_between(logs[u.name], u.old_version, u.new_version)
+                notes.append(PackageNotes(u, releases))
+            else:
+                notes.append(PackageNotes(u, available=False))
+        return notes
 
     def unverified_packages(self) -> tuple[str, ...]:
         from pistomp_recovery.packages.packages import make_package_facet
@@ -265,21 +288,9 @@ class RealDataBackend(DataBackend):
         """Drop installed packages from the cached update list."""
         if self._update_items is None:
             return
-        pkg_set = set(packages)
-        remaining = [
-            it for it in self._update_items if it.name not in pkg_set and it.name != "all"
-        ]
-        if len(remaining) > 1:
-            remaining.append(
-                Item(
-                    name="all",
-                    label="Update All",
-                    dirty=False,
-                    right=f"{len(remaining)} pkgs",
-                    actions=[],
-                )
-            )
-        self._update_items = remaining
+        self._update_items = with_update_all(
+            [it.update for it in self._update_items if it.update and it.name not in packages]
+        )
 
     def domains(self, mode: str = "") -> tuple[tuple[str, str], ...]:
         all_domains: tuple[tuple[str, str], ...] = (
@@ -301,10 +312,6 @@ class RealDataBackend(DataBackend):
 
     def domain_items(self, mode: str, domain: str) -> list[Item]:
         if mode == "updates":
-            if self._internet is False:
-                has_packages = "packages" in DOMAIN_FACETS.get(domain, ())
-                if has_packages:
-                    return [Item("_offline", "No internet", False, "", [])]
             if domain == "system":
                 if self._update_items is not None:
                     return self._update_items
@@ -415,7 +422,9 @@ class RealDataBackend(DataBackend):
             return None
         return channel.current_channel(self._paths.apt_sources_dir)
 
-    def change_apt_channel(self, target: str, progress: ProgressCallback) -> bool:
+    def change_apt_channel(
+        self, target: str, progress: ProgressCallback, cancel_event: threading.Event
+    ) -> bool:
         manager = self._manager
         if not isinstance(manager, AptManager):
             return False
@@ -430,7 +439,7 @@ class RealDataBackend(DataBackend):
             if not self.has_internet():
                 progress("No internet", 0.0, "Channel unchanged.", True)
                 return
-            if not self._prepare(progress):
+            if not self._prepare(progress, cancel_event):
                 return
             changes = channel.source_changes(sources_dir, target)
             if changes is None:
@@ -479,9 +488,13 @@ class RealDataBackend(DataBackend):
                 n = len(plan.reinstall)
                 logger.info("Reverting for %s: %s", target, plan.reinstall)
                 title = f"Reverting {n} package{'s' if n != 1 else ''}"
-                on_line = _apt_status(progress, title, 0.5)
-                if not manager.install_exact(plan.reinstall, on_line):
-                    progress("Revert failed", 0.5, f"Pick {label} again to retry.", True)
+                output: list[str] = []
+                on_step = _step_status(progress, title, 0.5, 0.95)
+                if not manager.install_exact(plan.reinstall, on_step, output.append):
+                    logger.error("apt: %s", "\n".join(output))
+                    reason = explain(output) or "Revert failed."
+                    retry = f"Pick {label} again to retry."
+                    progress(reason, 0.5, retry, True, output=output)
                     return
                 if _restart_services(list(plan.reinstall), progress):
                     return
@@ -494,7 +507,9 @@ class RealDataBackend(DataBackend):
         threading.Thread(target=_run, daemon=True).start()
         return True
 
-    def reinstall_package(self, name: str, progress: ProgressCallback) -> bool:
+    def reinstall_package(
+        self, name: str, progress: ProgressCallback, cancel_event: threading.Event
+    ) -> bool:
         manager = self._manager
         if not isinstance(manager, AptManager):
             return False
@@ -505,7 +520,7 @@ class RealDataBackend(DataBackend):
             if not self.has_internet():
                 progress("No internet", 0.0, f"{name} unchanged.", True)
                 return
-            if not self._prepare(progress):
+            if not self._prepare(progress, cancel_event):
                 return
             # The repo keeps only the newest version, so a stale index may name
             # one that is gone.
@@ -520,8 +535,11 @@ class RealDataBackend(DataBackend):
             if not plan.reinstall:
                 progress("Reinstall failed", 0.1, "Not offered on this channel.", True)
                 return
-            if not manager.install_exact(plan.reinstall, _apt_status(progress, title, 0.5)):
-                progress("Reinstall failed", 0.5, "", True)
+            output: list[str] = []
+            on_step = _step_status(progress, title, 0.5, 0.95)
+            if not manager.install_exact(plan.reinstall, on_step, output.append):
+                logger.error("apt: %s", "\n".join(output))
+                progress("Reinstall failed", 0.5, explain(output), True, output=output)
                 return
             self._update_items = None
             if _restart_services([name], progress):
@@ -555,68 +573,101 @@ class RealDataBackend(DataBackend):
 
     def _pkg_label(self, packages: list[str]) -> str:
         """Short description of the package(s) being installed, for status lines."""
-        if len(packages) == 1:
-            pkg = packages[0]
-            new_ver = next(
-                (it.right.lstrip("↑") for it in (self._update_items or []) if it.name == pkg),
-                "",
-            )
-            return f"{pkg} → {new_ver}" if new_ver else pkg
-        return f"{len(packages)} packages"
+        if len(packages) != 1:
+            return f"{len(packages)} packages"
+        name = packages[0]
+        offered = self._offered(packages)
+        return f"{name} → {version_label(offered[0].new_version)[0]}" if offered else name
 
-    def _prepare(self, progress: ProgressCallback) -> bool:
+    def _prepare(self, progress: ProgressCallback, cancel_event: threading.Event) -> bool:
         """Get the package system ready, or say why not and return False."""
 
         def on_busy() -> None:
-            progress("Waiting", 0.0, "Another install is running.", False)
+            progress("Waiting", 0.0, "Another install is running.", False, cancellable=True)
 
         progress("Preparing", 0.0, "", False)
-        if self._manager.prepare(on_busy):
+        ready = self._manager.prepare(on_busy, cancel_event)
+        if cancel_event.is_set():
+            progress(CANCELLED, 0.0, "", True)
+            return False
+        if ready:
             return True
         progress("Try again later", 0.0, "Another install is still running.", True)
         return False
 
-    def _download(self, packages: list[str], label: str, progress: ProgressCallback) -> bool:
+    def _download(
+        self,
+        packages: list[str],
+        label: str,
+        progress: ProgressCallback,
+        cancel_event: threading.Event,
+    ) -> bool:
         """Download ``packages``, or say why not and return False."""
-        progress("Downloading", 0.0, label, False)
-        if self._manager.download(packages):
-            return True
-        removed = self._manager.would_remove(packages)
-        if not removed:
+        output: list[str] = []
+
+        def on_step(step: Step) -> None:
+            frac = _DOWNLOAD_END * step.frac
+            progress(step.title, frac, step.detail or label, False, cancellable=True)
+
+        def download() -> bool:
+            output.clear()
+            progress("Downloading", 0.0, label, False, cancellable=True)
+            return self._manager.download(packages, on_step, output.append, cancel_event)
+
+        ok = download()
+        removed = () if ok or cancel_event.is_set() else self._manager.would_remove(packages)
+        if not ok and not removed and not cancel_event.is_set():
             # Updates refreshes only our repo, so Debian's index can be missing (recovery
             # before 0.1.0-38 deleted it) or name versions the mirrors have dropped.
-            progress("Updating package lists", 0.0, "This can take a minute.", False)
-            self._manager.sync_db()
-            progress("Downloading", 0.0, label, False)
-            if self._manager.download(packages):
-                return True
-            removed = self._manager.would_remove(packages)
+            progress(
+                "Updating package lists", 0.0, "This can take a minute.", False, cancellable=True
+            )
+            self._manager.sync_db(cancel_event)
+            if not cancel_event.is_set():
+                ok = download()
+            if not ok and not cancel_event.is_set():
+                removed = self._manager.would_remove(packages)
+        if cancel_event.is_set():
+            progress(CANCELLED, 0.0, "", True)
+            return False
+        if ok:
+            return True
+        logger.error("apt: %s", "\n".join(output))
         if removed:
             logger.error("not installing %s: it would remove %s", packages, removed)
             what = removed[0] if len(removed) == 1 else f"{len(removed)} packages"
-            progress("Not installed", 0.0, f"It would remove {what}.", True)
+            progress("Not installed", 0.0, f"It would remove {what}.", True, output=output)
         else:
-            progress("Download failed", 0.0, "", True)
+            reason = explain(output) or "Download failed."
+            progress(reason, 0.0, "Nothing was changed.", True, output=output)
         return False
 
     def install_packages(
         self,
         packages: list[str],
         progress: ProgressCallback,
+        cancel_event: threading.Event,
     ) -> bool:
-        """Run download/install/stamp on a worker thread and report progress."""
-        result: list[bool] = []
+        """Run download/install on a worker thread and report progress."""
 
         def _run() -> None:
             label = self._pkg_label(packages)
-            if not self._prepare(progress) or not self._download(packages, label, progress):
-                result.append(False)
+            if not self._prepare(progress, cancel_event):
+                return
+            if not self._download(packages, label, progress, cancel_event):
                 return
 
             before = self._manager.versions_before(packages)
-            progress("Installing", 0.5, label, False)
-            if not self._manager.install(packages):
-                progress("Install failed", 0.5, "Restoring old versions...", False)
+            output: list[str] = []
+
+            def on_step(step: Step) -> None:
+                frac = _DOWNLOAD_END + (_INSTALL_END - _DOWNLOAD_END) * step.frac
+                progress(step.title, frac, step.detail, False)
+
+            progress("Installing", _DOWNLOAD_END, label, False)
+            if not self._manager.install(packages, on_step, output.append):
+                logger.error("apt: %s", "\n".join(output))
+                progress("Install failed", _DOWNLOAD_END, "Restoring old versions...", False)
                 failed = self._manager.restore(before)
                 if len(failed) > 1:
                     status = f"Could not restore {len(failed)} packages."
@@ -624,16 +675,16 @@ class RealDataBackend(DataBackend):
                     status = f"Could not restore {failed[0]}."
                 else:
                     status = "Old versions restored."
-                progress("Install failed", 0.0, status, True)
-                result.append(False)
+                progress(explain(output) or "Install failed.", 0.0, status, True, output=output)
                 return
 
-            if _restart_services(packages, progress):
+            # Installing one package can upgrade others.
+            touched = list(dict.fromkeys([*packages, *before]))
+            if _restart_services(touched, progress):
                 return
 
-            self._remove_from_update_cache(packages)
+            self._remove_from_update_cache(touched)
             progress("Installed", 1.0, label, True)
-            result.append(True)
 
         threading.Thread(target=_run, daemon=True).start()
         return True

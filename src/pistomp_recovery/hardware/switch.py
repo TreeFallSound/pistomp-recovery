@@ -5,6 +5,8 @@ import logging
 import time
 from typing import Protocol
 
+from pistomp_recovery.hardware.gpio import Chip
+
 logger = logging.getLogger(__name__)
 
 
@@ -78,61 +80,30 @@ class AdcSwitch:
 
 
 class GpioSwitch:
-    """v2/Core nav-encoder button: a plain GPIO input, debounced via gpiozero.
-
-    Mirrors pi-stomp's ``pistomp.gpioswitch.GpioSwitch`` semantics (press/hold/
-    release polled from the main loop) but returns ints like ``AdcSwitch.poll()``
-    so ``InputManager`` can treat either switch interchangeably.
-    """
-
-    _CLAIM_ATTEMPTS: int = 20
-    _CLAIM_BACKOFF_SEC: float = 0.5
+    """v2/Core nav button, polled slower than its contacts bounce."""
 
     def __init__(self, pin: int = NAV_SWITCH_GPIO_PIN) -> None:
         self._pin: int = pin
-        self._button: object | None = None
+        self._chip: Chip | None = None
         self._pressed: bool = False
         self._press_start: float = 0.0
         self._long_fired: bool = False
 
     def start(self) -> None:
         try:
-            from gpiozero import Button  # pyright: ignore[reportMissingImports]
-            from gpiozero.exc import GPIOZeroError  # pyright: ignore[reportMissingImports]
-        except ImportError:
-            logger.warning("gpiozero not available, GPIO switch disabled")
-            return
-
-        for attempt in range(self._CLAIM_ATTEMPTS):
-            try:
-                self._button = Button(self._pin, bounce_time=0.008)
-                break
-            except GPIOZeroError as e:
-                self._button = None
-                if attempt < self._CLAIM_ATTEMPTS - 1:
-                    logger.info(
-                        "Switch pin busy (%s), retry %d/%d",
-                        str(e), attempt + 1, self._CLAIM_ATTEMPTS,
-                    )
-                    time.sleep(self._CLAIM_BACKOFF_SEC)
-                    continue
-                logger.exception(
-                    "Failed to claim switch pin %d after %d attempts",
-                    self._pin, self._CLAIM_ATTEMPTS,
-                )
-                return
-
-        logger.info("GPIO switch started on pin %d", self._pin)
+            chip = Chip()
+            chip.claim_input(self._pin)
+            self._chip = chip
+        except Exception:
+            logger.exception("No switch on pin %d", self._pin)
 
     def stop(self) -> None:
-        if self._button is not None and hasattr(self._button, "close"):
-            self._button.close()  # type: ignore[union-attr]
-        self._button = None
+        self._chip = None
 
     def poll(self) -> int:
-        if self._button is None:
+        if self._chip is None:
             return 0
-        is_pressed: bool = self._button.is_pressed  # type: ignore[union-attr]
+        is_pressed: bool = self._chip.read(self._pin) == 0
         now: float = time.monotonic()
 
         if is_pressed:

@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import logging
 import os
+import struct
 import threading
-from typing import Protocol, cast
+import time
+from typing import Any
 
 from pistomp_recovery.constants import LCD_HEIGHT, LCD_WIDTH
 from pistomp_recovery.device import DEVICE, DevicePaths
+from pistomp_recovery.hardware.gpio import Chip
 from pistomp_recovery.hardware.version import is_v2
 from pistomp_recovery.spi_timing import transfer_ms as spi_transfer_ms
 from pistomp_recovery.ui.grid import CELL_H, CELL_W, Grid
@@ -27,49 +30,42 @@ def _read_spidev_bufsiz() -> int:
 
 SPIDEV_BUFSIZ: int = _read_spidev_bufsiz()
 
+DC_PIN: int = 6
+CS_PIN: int = 8
+RESET_PIN: int = 5
 
+_COLUMN_SET: int = 0x2A
+_PAGE_SET: int = 0x2B
+_RAM_WRITE: int = 0x2C
+_MADCTL: int = 0x36
 
-class _Pin(Protocol):
-    id: int
+# adafruit_rgb_display's sequence, minus its portrait MADCTL: that would garble an adopted frame.
+_INIT: tuple[tuple[int, bytes], ...] = (
+    (0xEF, b"\x03\x80\x02"),
+    (0xCF, b"\x00\xc1\x30"),
+    (0xED, b"\x64\x03\x12\x81"),
+    (0xE8, b"\x85\x00\x78"),
+    (0xCB, b"\x39\x2c\x00\x34\x02"),
+    (0xF7, b"\x20"),
+    (0xEA, b"\x00\x00"),
+    (0xC0, b"\x23"),  # Power Control 1
+    (0xC1, b"\x10"),  # Power Control 2
+    (0xC5, b"\x3e\x28"),  # VCM Control 1
+    (0xC7, b"\x86"),  # VCM Control 2
+    (0x3A, b"\x55"),  # Pixel format: RGB565
+    (0xB1, b"\x00\x18"),  # Frame rate
+    (0xB6, b"\x08\x82\x27"),  # Display function control
+    (0xF2, b"\x00"),  # 3-gamma off
+    (0x26, b"\x01"),  # Gamma curve
+    (0xE0, b"\x0f\x31\x2b\x0c\x0e\x08\x4e\xf1\x37\x07\x10\x03\x0e\x09\x00"),
+    (0xE1, b"\x00\x0e\x14\x03\x11\x07\x31\xc1\x48\x08\x0f\x0c\x31\x36\x0f"),
+    (0x11, b""),  # Sleep out
+    (0x29, b""),  # Display on
+)
 
-
-class _DigitalInOut(Protocol):
-    _pin: _Pin
-
-    def deinit(self) -> None: ...
-
-
-def _free_line(dio: _DigitalInOut) -> None:
-    """Release a Blinka pin's GPIO line now, not at process exit.
-
-    Blinka's deinit() only drops its Pin object: the line stays claimed until the
-    process exits, and lcd-splash cannot claim it.
-    """
-    pin = dio._pin  # pyright: ignore[reportPrivateUsage]
-    backend = type(pin).__module__
-    if backend.endswith(".rpi_gpio_pin"):  # Pi 1-4
-        from RPi import GPIO  # type: ignore[import-untyped]
-
-        GPIO.cleanup(pin.id)
-    elif backend.endswith(".lgpio_pin"):  # Pi 5
-        import lgpio  # type: ignore[import-untyped]
-        from adafruit_blinka.microcontroller.generic_linux.lgpio_pin import (  # type: ignore[import-untyped]
-            CHIP,
-        )
-
-        lgpio.gpio_free(CHIP, pin.id)
-    dio.deinit()
 
 class LcdSpi:
-    """ILI9341 SPI LCD driver, ported from ``../pi-stomp/uilib/lcd_ili9341.py``.
-
-    The panel is driven landscape-native: ``__init__`` rewrites MADCTL to
-    ``0xE8`` (flip) or ``0x28`` (non-flip) so the 320x240 cell grid maps
-    straight onto the panel address window with no per-push rotation or
-    coordinate swap. Full and partial pushes share one code path — rasterise
-    cells -> RGB565 bytes -> ``_block_fast`` (single SPI lock/CS, ``os.write``
-    chunked by ``SPIDEV_BUFSIZ``).
-    """
+    """ILI9341 driver that sends the same bytes as lcd-splash and pi-stomp."""
 
     def __init__(
         self, baudrate: int = 80_000_000, flip: bool = True, paths: DevicePaths = DEVICE
@@ -77,9 +73,9 @@ class LcdSpi:
         self._baudrate: int = baudrate
         self._flip: bool = flip
         self._paths: DevicePaths = paths
-        self._disp: object | None = None
-        self._cs_pin: object | None = None
-        self._dc_pin: object | None = None
+        self._chip: Chip | None = None
+        self._spi: Any = None
+        self._fd: int = -1
         self._lock: threading.Lock = threading.Lock()
 
     @property
@@ -100,44 +96,30 @@ class LcdSpi:
         return is_v2()
 
     def init(self) -> None:
-        try:
-            import board  # type: ignore[import-untyped]
-            import digitalio  # type: ignore[import-untyped]
-            from adafruit_rgb_display import ili9341  # type: ignore[import-untyped]
-        except ImportError:
-            logger.error("LCD dependencies not available (board, adafruit_rgb_display)")
-            raise
+        import spidev  # type: ignore[import-untyped]
 
-        spi = board.SPI()  # type: ignore[union-attr]
-        self._cs_pin = digitalio.DigitalInOut(board.CE0)  # type: ignore[union-attr]
-        self._dc_pin = digitalio.DigitalInOut(board.D6)  # type: ignore[union-attr]
+        chip = Chip()
+        chip.claim_output(CS_PIN, 1)
+        chip.claim_output(DC_PIN, 0)
+        self._spi = spidev.SpiDev()
+        self._spi.open(0, 0)
+        self._spi.mode = 0
+        self._spi.max_speed_hz = self._baudrate
+        self._fd = self._spi.fileno()
+        self._chip = chip
+
         # Adopt the panel lcd-splash painted; reset only one nobody has initialised.
         needs_reset = not self.has_system_splash
-        rst = digitalio.DigitalInOut(board.D5) if needs_reset else None  # type: ignore[union-attr]
-
-        self._disp = ili9341.ILI9341(  # type: ignore[union-attr]
-            spi,
-            cs=self._cs_pin,
-            dc=self._dc_pin,
-            rst=rst,
-            baudrate=self._baudrate,
-        )
-
-        # Bypass Adafruit's six-lock-per-block write with a single-lock/CS path.
-        self._disp._block = self._block_fast  # type: ignore[union-attr]
-
         if needs_reset:
-            self.clear()  # full-panel black while still in Adafruit's portrait MADCTL
+            chip.claim_output(RESET_PIN, 0)
+            time.sleep(0.05)
+            chip.write(RESET_PIN, 1)
+            time.sleep(0.05)
+        self._command(_MADCTL, bytes([self._madctl_for(self._flip)]))
+        for command, data in _INIT:
+            self._command(command, data)
+        if needs_reset:
             self._create_stamp()
-
-        # Drive the panel landscape-native so 320x240 surfaces push row-major
-        # with no rotation. Adafruit's init leaves MADCTL=0x48 (portrait);
-        # re-assert the lcd-splash landscape mode. ``flip`` here follows
-        # recovery's historical convention (True = mirror both axes, matching
-        # the old 180° pygame rotation), which is the inverse of pi-stomp's
-        # ``LcdIli9341.flip`` flag.
-        madctl: int = self._madctl_for(self._flip)
-        self._disp.write(0x36, bytes([madctl]))  # type: ignore[union-attr]
 
         logger.info("LCD initialized: %dx%d (flip=%s)", LCD_WIDTH, LCD_HEIGHT, self._flip)
 
@@ -149,83 +131,32 @@ class LcdSpi:
 
     @staticmethod
     def _madctl_for(flip: bool) -> int:
-        """MADCTL byte for landscape-native orientation.
-
-        ILI9341 MADCTL bits: MY (row order), MX (column order), MV (row/col
-        swap = landscape), BGR. ``0xE8`` (MY|MX|MV|BGR) mirrors both axes;
-        ``0x28`` (MV|BGR) does not. ``flip`` follows recovery's historical
-        convention (True = mirror both axes, the old 180° pygame rotation),
-        which is the inverse of pi-stomp's ``LcdIli9341.flip`` flag.
-        """
+        """``flip`` mirrors both axes, the inverse of pi-stomp's ``LcdIli9341.flip``."""
         return 0xE8 if flip else 0x28
 
-    def _block_fast(self, x0: int, y0: int, x1: int, y1: int, data: bytes | None = None) -> None:
-        """Single-lock/CS block write, ported verbatim from pi-stomp.
-
-        Bypasses ``adafruit_rgb_display``'s per-step lock/CS dance and writes
-        column-set / page-set / RAM-write commands directly over ``os.write``,
-        chunked to the spidev buffer size. ``data=None`` falls back to the
-        upstream ``DisplaySPI._block`` (used only by ``clear``/``fill``).
-        """
-        if data is None:
-            import adafruit_rgb_display.rgb as rgb  # type: ignore[import-untyped]
-
-            return rgb.DisplaySPI._block(self._disp, x0, y0, x1, y1, data)  # type: ignore[union-attr]
-
-        disp = self._disp
-        assert disp is not None
-        spi_dev = disp.spi_device  # type: ignore[union-attr]
-        spi = spi_dev.spi  # type: ignore[union-attr]
-        cs = spi_dev.chip_select  # type: ignore[union-attr]
-        dc = disp.dc_pin  # type: ignore[union-attr]
-        pure_spi = spi._spi._spi  # type: ignore[union-attr]
-        fd = pure_spi.handle  # type: ignore[union-attr]
-
-        while not spi.try_lock():  # type: ignore[union-attr]
-            import time
-
-            time.sleep(0)
-
+    def _command(self, command: int, data: bytes | memoryview = b"") -> None:
+        chip = self._chip
+        assert chip is not None
+        chip.write(DC_PIN, 0)
+        chip.write(CS_PIN, 0)
         try:
-            spi.configure(  # type: ignore[union-attr]
-                baudrate=spi_dev.baudrate,  # type: ignore[union-attr]
-                polarity=spi_dev.polarity,  # type: ignore[union-attr]
-                phase=spi_dev.phase,  # type: ignore[union-attr]
-            )
-
-            if cs:
-                cs.value = spi_dev.cs_active_value  # type: ignore[union-attr]
-
-            dc.value = 0
-            os.write(fd, bytes([disp._COLUMN_SET]))  # type: ignore[union-attr]
-            dc.value = 1
-            os.write(fd, disp._encode_pos(x0 + disp._X_START, x1 + disp._X_START))  # type: ignore[union-attr]
-
-            dc.value = 0
-            os.write(fd, bytes([disp._PAGE_SET]))  # type: ignore[union-attr]
-            dc.value = 1
-            os.write(fd, disp._encode_pos(y0 + disp._Y_START, y1 + disp._Y_START))  # type: ignore[union-attr]
-
-            dc.value = 0
-            os.write(fd, bytes([disp._RAM_WRITE]))  # type: ignore[union-attr]
-            dc.value = 1
-
-            mv = memoryview(data)
-            for i in range(0, len(data), SPIDEV_BUFSIZ):
-                os.write(fd, mv[i : i + SPIDEV_BUFSIZ])
+            os.write(self._fd, bytes([command]))
+            if data:
+                chip.write(DC_PIN, 1)
+                for i in range(0, len(data), SPIDEV_BUFSIZ):
+                    os.write(self._fd, data[i : i + SPIDEV_BUFSIZ])
         finally:
-            if cs:
-                cs.value = not spi_dev.cs_active_value  # type: ignore[union-attr]
-            spi.unlock()  # type: ignore[union-attr]
+            chip.write(CS_PIN, 1)
+
+    def _block(self, x0: int, y0: int, x1: int, y1: int, data: bytes) -> None:
+        self._command(_COLUMN_SET, struct.pack(">HH", x0, x1))
+        self._command(_PAGE_SET, struct.pack(">HH", y0, y1))
+        self._command(_RAM_WRITE, memoryview(data))
 
     def update(self, grid: Grid, rects: list[Box] | None = None) -> None:
-        """Push (a sub-rect of) the cell grid to the LCD as RGB565.
-
-        Rects are cells; the rasteriser turns them into RGB565 bytes and
-        ``_block_fast`` writes the panel window.
-        """
+        """Push the bounding box of ``rects``, in cells; None pushes the whole panel."""
         with self._lock:
-            if self._disp is None:
+            if self._chip is None:
                 return
 
             dirty: Box | None = union_rects(rects) if rects else None
@@ -241,24 +172,21 @@ class LcdSpi:
             x0, y0 = dirty.x * CELL_W, dirty.y * CELL_H
             x1 = x0 + dirty.w * CELL_W - 1
             y1 = y0 + dirty.h * CELL_H - 1
-            self._disp._block(x0, y0, x1, y1, pixels_bytes)  # type: ignore[union-attr]
+            self._block(x0, y0, x1, y1, pixels_bytes)
 
     def cleanup(self) -> None:
-        """Release GPIO pins so the next process (lcd-splash) can claim them."""
-        for pin in (self._cs_pin, self._dc_pin):
-            if pin is None:
-                continue
+        """Release the panel for lcd-splash."""
+        with self._lock:
+            chip, self._chip = self._chip, None
+            if chip is None:
+                return
             try:
-                _free_line(cast(_DigitalInOut, pin))
+                # Not RESET_PIN: released, it floats low on a Core and blanks the panel.
+                chip.free(CS_PIN)
+                chip.free(DC_PIN)
+                self._spi.close()
             except Exception:
-                logger.warning("Could not release GPIO line", exc_info=True)
-        self._cs_pin = None
-        self._dc_pin = None
-        self._disp = None
-
-    def clear(self) -> None:
-        if self._disp is not None:
-            self._disp.fill(0)  # type: ignore[union-attr]
+                logger.warning("Could not release the panel", exc_info=True)
 
     def transfer_ms(self, rect: Box | None = None) -> float:
         """Estimated milliseconds to push ``rect`` (cell coords; None = full panel)."""

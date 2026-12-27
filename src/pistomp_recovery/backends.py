@@ -59,6 +59,10 @@ ProgressCallback = Callable[[str, float, str, bool], None]
 class DataBackend(Protocol):
     """Source of recoverable domains and the actions that mutate them."""
 
+    def prepare(self) -> None:
+        """Do the slow setup, on a worker thread; other calls wait for it if they must."""
+        ...
+
     def domains(self, mode: str = "") -> tuple[tuple[str, str], ...]:
         """Return (domain_id, domain_label) pairs in menu order.
 

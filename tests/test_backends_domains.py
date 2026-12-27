@@ -48,8 +48,6 @@ class TestConfigDomainAggregation:
 class TestSystemDomainPackages:
     def test_updates_system_shows_package_updates(self, data: RealDataBackend) -> None:
         items = data.domain_items("updates", "system")
-        # The fixture device is on testing/unstable; apt list reports rpi-preseed
-        # upgradable from stable. No network: use the captured apt list.
         assert len(items) >= 1
 
     def test_factory_system_shows_package_rollback_items(self, data: RealDataBackend) -> None:

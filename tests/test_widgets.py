@@ -1,7 +1,7 @@
 """Widget snapshot tests for pistomp-recovery.
 
-Each test draws a widget arrangement onto a cell grid and asserts the text
-snapshot matches. Run with --snapshot-update to regenerate.
+Each test draws a widget arrangement onto a cell grid and asserts its text
+and its PNG snapshot. Run with --snapshot-update to regenerate.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pistomp_recovery.ui.widgets.confirm_dialog import ConfirmDialog
 from pistomp_recovery.ui.widgets.header import ICON_BACK, ICON_EXIT, Header
 from pistomp_recovery.ui.widgets.misc import Box
 from pistomp_recovery.ui.widgets.text import ProgressBar, StatusLine
-from tests.conftest import FakeDisplayBackend
+from tests.conftest import FakeDisplayBackend, screen_text
 
 
 @pytest.fixture
@@ -36,6 +36,7 @@ class TestHeader:
         canvas.fill(Box(0, 0, COLS, ROWS))
         Header("Recovery and Updates", ICON_EXIT).draw(canvas, icon_selected=False)
         fake_lcd.update(None)
+        assert screen_text(canvas.grid) == "Recovery and Updates ♫ Exit"
         snapshot()
 
     def test_back_icon_selected(
@@ -44,6 +45,7 @@ class TestHeader:
         canvas.fill(Box(0, 0, COLS, ROWS))
         Header("Pedalboards", ICON_BACK).draw(canvas, icon_selected=True)
         fake_lcd.update(None)
+        assert screen_text(canvas.grid) == "Pedalboards ← Back"
         snapshot()
 
 
@@ -62,6 +64,7 @@ class TestProgressBar:
         canvas.fill(Box(0, 0, COLS, ROWS))
         ProgressBar(Box(2, 7, COLS - 4, 1), progress=0.5, label="Installing...").draw(canvas)
         fake_lcd.update(None)
+        assert "Installing..." in screen_text(canvas.grid)
         snapshot()
 
     def test_full_progress(
@@ -70,6 +73,7 @@ class TestProgressBar:
         canvas.fill(Box(0, 0, COLS, ROWS))
         ProgressBar(Box(2, 7, COLS - 4, 1), progress=1.0, label="Complete").draw(canvas)
         fake_lcd.update(None)
+        assert "Complete" in screen_text(canvas.grid)
         snapshot()
 
 
@@ -80,6 +84,7 @@ class TestStatusLine:
         canvas.fill(Box(0, 0, COLS, ROWS))
         StatusLine(Box(1, ROWS - 1, COLS - 2, 1), text="3 updates available").draw(canvas)
         fake_lcd.update(None)
+        assert screen_text(canvas.grid) == "3 updates available"
         snapshot()
 
     def test_error_status(
@@ -89,6 +94,7 @@ class TestStatusLine:
         canvas.fill(Box(0, 0, COLS, ROWS))
         StatusLine(Box(1, ROWS - 1, COLS - 2, 1), text="Download failed", color=color).draw(canvas)
         fake_lcd.update(None)
+        assert screen_text(canvas.grid) == "Download failed"
         snapshot()
 
 
@@ -99,6 +105,7 @@ class TestConfirmDialog:
         canvas.fill(Box(0, 0, COLS, ROWS))
         ConfirmDialog("Reset jackdrc\nto factory?", lambda: None, lambda: None).draw(canvas)
         fake_lcd.update(None)
+        assert screen_text(canvas.grid) == "Reset jackdrc to factory? No Yes"
         snapshot()
 
     def test_long_name_wraps(
@@ -111,4 +118,7 @@ class TestConfirmDialog:
             lambda: None,
         ).draw(canvas)
         fake_lcd.update(None)
+        assert screen_text(canvas.grid) == (
+            "Rollback My-Very-Long-Pedalboard-Name to last stamp? No Yes"
+        )
         snapshot()

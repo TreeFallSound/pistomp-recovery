@@ -1,0 +1,86 @@
+Package: amidithru
+Version: 1.0-3+snap202612231701
+Architecture: arm64
+Maintainer: pistomp <pistomp@example.com>
+Installed-Size: 121
+Depends: libasound2t64 (>= 1.0.16), libc6 (>= 2.34), libasound2
+Priority: optional
+Section: sound
+Filename: pool/main/a/amidithru/amidithru_1.0-3+snap202612231701_arm64.deb
+Size: 12500
+SHA256: ab712d851ae61626eb7235fb243c91e4d305c75de6fd6ab3966f4571db4198f8
+SHA1: 8f9c501d2ef7c41173152d7a341f83d3781a89dc
+MD5sum: f72683a6eead9a122d9ff4828937f35c
+Description: ALSA MIDI thru tool
+ A simple ALSA MIDI thru utility that routes MIDI input to output.
+Pistomp-Inputs: cbb8b4ae9c8dcd24
+Pistomp-Source-Commit: c36014dc437f1d1b54c8fc767d8bafc3edd1b11c
+Pistomp-Upstream-Commit: e4b2527d0a297ee2abec762bac2613ead004d829
+
+Package: mod-ui
+Version: 3.1-1+snap202612221508
+Architecture: arm64
+Maintainer: pistomp <pistomp@example.com>
+Installed-Size: 170328
+Depends: python3, jack2-pistomp, mod-host-pistomp (>= 0.10.6-7), mod-midi-merger (>= 1.0-5)
+Priority: optional
+Section: web
+Filename: pool/main/m/mod-ui/mod-ui_3.1-1+snap202612221508_arm64.deb
+Size: 45354084
+SHA256: 1668f5cd956ef9583b7809e8e5623db109ff4befe465572d1ec7224608a98682
+SHA1: f4528980e3bb219e2220739f44086b01ac70baad
+MD5sum: a4dc435f9721f189e7277d0e4687aabd
+Description: MOD Web UI — web-based pedalboard interface for pi-Stomp
+ MOD UI is a web-based interface for managing pedalboards on MOD
+ devices. This build runs in a Python 3.11 venv (required by
+ tornado==4.3) and is configured for pi-Stomp.
+Pistomp-Inputs: a9d45a271849f257
+Pistomp-Source-Commit: dd9ceab44eb57ae8cd93fffba42b62ce3bd199f3
+Pistomp-Upstream-Commit: 81540bd2941a470c2b9421f6c871843846ebd9ff
+
+Package: pi-stomp
+Version: 3.4.2-0+snap202612252050
+Architecture: arm64
+Maintainer: pistomp <pistomp@example.com>
+Installed-Size: 170498
+Depends: python3, lg-pistomp, mod-host-pistomp, mod-ui, mod-midi-merger, mod-ttymidi, amidithru, jack2-pistomp, hylia, sfizz-pistomp, lcd-splash (>= 1.0-23~pre5), jack-capture, pistomp-audio (>= 1.1.0-1), pistomp-bluetooth (>= 1.0.0-3), pistomp-wifi (>= 1.0.0-4), jackbridge (>= 1.0-6~pre1)
+Priority: optional
+Section: sound
+Filename: pool/main/p/pi-stomp/pi-stomp_3.4.2-0+snap202612252050_arm64.deb
+Size: 34055656
+SHA256: 3a4c96de135e8415ce760ea81cb3a0c2882525a63eb3d600e08bb191d1e7b200
+SHA1: 284d592c3078429a706424f6203e553809bbd7d4
+MD5sum: e5a9a395dc554c34423ef62b019ad19b
+Description: pi-Stomp application — guitar effects pedalboard software
+ The pi-Stomp application code, uv-managed venv, and systemd service.
+ Installs to /opt/pistomp/pi-stomp/ with a symlink at
+ /home/pistomp/pi-stomp for deploy.sh compatibility.
+ .
+ Ships .git-meta/ (origin URL, branch, built-sha) instead of a .git
+ directory. Run util/expand-git.sh on the device to seed a real git repo,
+ fetch full history and tags, and enable `git describe --dirty=*`.
+Pistomp-Inputs: 58757e6d3b2431ae
+Pistomp-Source-Commit: c5e8b9fd716d1bc16da9ef8de78ae0359f29fc33
+Pistomp-Upstream-Commit: 904657a555846880d3441fe106069fa454222f4c
+
+Package: pistomp-recovery
+Version: 0.1.0-41+snap202612241456
+Architecture: arm64
+Maintainer: pistomp <pistomp@example.com>
+Installed-Size: 10162
+Depends: python3, jack2-pistomp, lg-pistomp, libasound2, libfreetype6, pistomp-audio (>= 1.1.0-1)
+Priority: optional
+Section: utils
+Filename: pool/main/p/pistomp-recovery/pistomp-recovery_0.1.0-41+snap202612241456_arm64.deb
+Size: 1864012
+SHA256: e656a3ff838ce08872941c7b8e2f252c1c91d5addedc7dd4fbce337069a1f193
+SHA1: 68f969db37fb0f0218aba70e2a6e4cb20e1ffe27
+MD5sum: bb535dc953817baa84daa85855a4a404
+Description: Package update and recovery service for pi-Stomp
+ Recovery service that provides LCD-based factory reset, package rollback,
+ and OTA update management. Runs as a systemd service triggered on
+ mod-ala-pi-stomp failure (3 crashes in 3 minutes).
+Pistomp-Inputs: 291825c7f8d9af62
+Pistomp-Source-Commit: c36014dc437f1d1b54c8fc767d8bafc3edd1b11c
+Pistomp-Upstream-Commit: eeff4f63ed4b9104ec97453fde81644585d4ce02
+

@@ -1,7 +1,27 @@
 #!/bin/sh
-# Fixture apt-get: `update` streams captured apt output and succeeds.
+# Fixture apt-get. In fixture-state/, `hold-<step>` pauses a step until the file is
+# removed, and `fail-<step>` holds the error it dies with. Steps: update, download, install.
+state="$(dirname "$0")/../fixture-state"
 case "$*" in
-  *update*) echo "Hit:1 https://treefallsound.github.io/pi-gen-pistomp trixie InRelease"; echo "Reading package lists..."; exit 0 ;;
-  *install*) echo "Setting up packages..."; exit 0 ;;
+  *" -s "*) exit 0 ;; # a dry run that plans nothing extra
+  *--download-only*) step=download ;;
+  *install*) step=install ;;
+  *update*) step=update ;;
+  *) exit 0 ;;
+esac
+while [ -e "$state/hold-$step" ]; do sleep 0.02; done
+if [ -e "$state/fail-$step" ]; then cat "$state/fail-$step" >&2; exit 100; fi
+case "$step" in
+  update)
+    # A full update drops the index of a suite whose source list is gone.
+    case "$*" in *List-Cleanup=0*) ;; *)
+      root="$(dirname "$0")/../../.."
+      for suite in testing unstable; do
+        [ -e "$root/etc/apt/sources.list.d/pistomp-$suite.list" ] ||
+          rm -f "$root"/var/lib/apt/lists/*_dists_trixie-"$suite"_*
+      done ;;
+    esac
+    echo "Hit:1 https://treefallsound.github.io/pi-gen-pistomp trixie InRelease"; echo "Reading package lists..." ;;
+  install) echo "Setting up packages..." ;;
 esac
 exit 0

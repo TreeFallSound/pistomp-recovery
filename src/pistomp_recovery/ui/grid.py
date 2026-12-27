@@ -50,36 +50,6 @@ class Grid:
         self.fg = [DEFAULT_FG] * size
         self.bg = [DEFAULT_BG] * size
 
-    def snapshot(self) -> str:
-        """Exact, human-readable text dump for snapshot tests."""
-        lines: list[str] = []
-        for y in range(self.rows):
-            start: int = y * self.cols
-            lines.append("".join(self.chars[start : start + self.cols]).rstrip())
-        lines.append("")
-        for y in range(self.rows):
-            runs: list[str] = []
-            start = y * self.cols
-            x = 0
-            while x < self.cols:
-                i = start + x
-                fg, bg = self.fg[i], self.bg[i]
-                if fg == DEFAULT_FG and bg == DEFAULT_BG:
-                    x += 1
-                    continue
-                end = x + 1
-                while end < self.cols:
-                    j = start + end
-                    if self.fg[j] != fg or self.bg[j] != bg:
-                        break
-                    end += 1
-                cols = f"{x}" if end - x == 1 else f"{x}-{end - 1}"
-                runs.append(f"{cols}={fg}/{bg}")
-                x = end
-            if runs:
-                lines.append(f"@{y} " + " ".join(runs))
-        return "\n".join(lines).rstrip("\n") + "\n"
-
 
 class Canvas:
     """A clipped cell view onto a :class:`Grid`."""

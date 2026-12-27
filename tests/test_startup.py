@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from typing import Callable
 
 import pytest
 
@@ -13,7 +14,10 @@ from tests.conftest import DeviceFixture, FakeDisplayBackend, FakeInputBackend
 
 
 def test_menu_is_up_during_setup_and_exit_waits_for_it(
-    device: DeviceFixture, monkeypatch: pytest.MonkeyPatch
+    device: DeviceFixture,
+    fake_display: FakeDisplayBackend,
+    snapshot: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     finish = threading.Event()
 
@@ -21,14 +25,14 @@ def test_menu_is_up_during_setup_and_exit_waits_for_it(
         finish.wait(10)
 
     monkeypatch.setattr("pistomp_recovery.backends_real.register_default_facets", _slow_setup)
-    display = FakeDisplayBackend()
     app = RecoveryAppCore(
-        make_real_backends(device.paths, display=display, input=FakeInputBackend()),
+        make_real_backends(device.paths, display=fake_display, input=FakeInputBackend()),
         CrashInfo(BootMode.USER_RECOVERY, None, "", "", {}),
         device.paths,
     )
     app.init()
-    assert "Restart Jack" in display.frames[0]
+    assert len(fake_display.frames) == 1
+    snapshot("first_frame")
 
     leaving = threading.Thread(target=app.cleanup)
     leaving.start()

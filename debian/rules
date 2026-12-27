@@ -29,8 +29,9 @@ override_dh_auto_install:
 	uv venv --python /usr/bin/python3 --system-site-packages "$(VENV_DIR)"
 	# --locked, not --frozen: --frozen silently ships a stale dependency set
 	# when uv.lock lags pyproject.toml.
-	UV_PROJECT_ENVIRONMENT="$(VENV_DIR)" \
-		uv sync --locked --no-dev --no-editable --extra hardware \
+	# Hash-checked, because dpkg clamps the mtimes that bytecode is normally checked by.
+	UV_PROJECT_ENVIRONMENT="$(VENV_DIR)" PYC_INVALIDATION_MODE=CHECKED_HASH \
+		uv sync --compile-bytecode --locked --no-dev --no-editable --extra hardware \
 		--project "$(CURDIR)"
 	# Install systemd service file
 	install -Dm 644 debian/pistomp-recovery.pistomp-recovery.service \

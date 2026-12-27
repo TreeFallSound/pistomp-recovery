@@ -10,11 +10,7 @@ dependencies = [
 [project.optional-dependencies]
 hardware = [
     "lgpio>=0.2; sys_platform == 'linux'",
-    "rpi-lgpio>=0.3; sys_platform == 'linux'",
     "spidev>=3.6; sys_platform == 'linux'",
-    "adafruit-circuitpython-rgb-display>=1.0; sys_platform == 'linux'",
-    "adafruit-circuitpython-mcp3xxx>=1.0; sys_platform == 'linux'",
-    "gpiozero>=2.0; sys_platform == 'linux'",
 ]
 
 [dependency-groups]

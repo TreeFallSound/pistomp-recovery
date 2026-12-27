@@ -124,16 +124,3 @@ def make_package_facet(
     Without ``packages`` it tracks whatever the pistomp repo offers.
     """
     return PackageFacet(manager or detect_package_manager(paths), packages, paths)
-
-
-# Public re-exports used by backends and entry points.
-def list_package_items() -> list[Item]:
-    return make_package_facet().list_items()
-
-
-def rollback_package(name: str, target: RollbackTarget) -> None:
-    make_package_facet().rollback(name, target)
-
-
-def get_available_updates() -> list[tuple[str, str, str]]:
-    return make_package_facet().available_updates()

@@ -22,6 +22,7 @@ def data(device: DeviceFixture) -> Iterator[RealDataBackend]:
     device.make_initialised_pedalboards()
     backends = make_real_backends(device.paths)
     assert isinstance(backends.data, RealDataBackend)
+    backends.data.prepare()
     yield backends.data
 
 

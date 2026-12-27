@@ -4,19 +4,18 @@ import logging
 import subprocess
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _pkg_version
 from pathlib import Path
 
 from pistomp_recovery.constants import pistomp_services
 from pistomp_recovery.packages.health import (
     first_onfailure_unit,
     service_journal,
-    service_last_result,
-    service_status,
+    unit_states,
 )
 
 logger = logging.getLogger(__name__)
+
+MAIN_APP: str = "mod-ala-pi-stomp"
 
 # systemd Result values that mean the last run failed.  Result persists
 # across ActiveState transitions and is only reset on a successful start.
@@ -50,7 +49,7 @@ class CrashInfo:
 
 def diagnose_crash() -> CrashInfo:
     """Determine why recovery was triggered."""
-    chain: list[str] = ["jack", "mod-host", "mod-ui", "mod-ala-pi-stomp"]
+    chain: list[str] = ["jack", "mod-host", "mod-ui", MAIN_APP]
     info = diagnose_services(chain)
     first = first_onfailure_unit(chain)
     if first is None or first == info.failed_service:
@@ -84,9 +83,7 @@ def diagnose_services(services: list[str]) -> CrashInfo:
     states: dict[str, str] = {}
     results: dict[str, str] = {}
     failed_service: str | None = None
-    for svc in services:
-        state = service_status(svc)
-        result = service_last_result(svc)
+    for svc, (state, result) in unit_states(services).items():
         states[svc] = state
         results[svc] = result
         if failed_service is None and _service_crashed(state, result):
@@ -132,23 +129,14 @@ def stop_main_app() -> bool:
 
 
 def start_main_app() -> bool:
-    """Start the pi-Stomp service stack and let recovery exit.
-
-    We must unload ourselves before services with `Conflicts=` can start.
-    ``--no-block``just queues them: when we exit, they are unblocked.
-    """
-    logger.info("Resetting failure state and starting mod-ala-pi-stomp")
-    all_svcs = pistomp_services()
-    for svc in all_svcs:
-        subprocess.run(["sudo", "systemctl", "reset-failed", svc], check=False)
-
-    for svc in all_svcs:
-        if svc == "mod-ala-pi-stomp":
-            continue
-        subprocess.run(["sudo", "systemctl", "start", "--no-block", svc], check=False)
-
+    """Queue the pi-Stomp stack, which starts once we exit."""
+    logger.info("Resetting failure state and starting %s", MAIN_APP)
+    # Last: queueing a unit that conflicts with ours stops our cgroup, systemctl included.
+    conflicting = ["mod-ui", MAIN_APP]
+    services = [svc for svc in pistomp_services() if svc not in conflicting] + conflicting
+    subprocess.run(["sudo", "systemctl", "reset-failed", *services], check=False)
     result: subprocess.CompletedProcess[str] = subprocess.run(
-        ["sudo", "systemctl", "start", "--no-block", "mod-ala-pi-stomp"],
+        ["sudo", "systemctl", "start", "--no-block", *services],
         capture_output=True,
         text=True,
     )
@@ -202,7 +190,9 @@ def recovery_sha() -> str:
             return out.stdout.strip()
     except OSError:
         pass
+    from importlib.metadata import PackageNotFoundError, version
+
     try:
-        return _pkg_version("pistomp-recovery")[:7]
+        return version("pistomp-recovery")[:7]
     except PackageNotFoundError:
         return "unknown"

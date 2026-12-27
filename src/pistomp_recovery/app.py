@@ -24,7 +24,7 @@ from pistomp_recovery.device import DEVICE, DevicePaths
 from pistomp_recovery.items import Item, Row, Target
 from pistomp_recovery.packages.channel import CHANNEL_LABELS, CHANNELS
 from pistomp_recovery.packages.versions import version_label
-from pistomp_recovery.service import BootMode, CrashInfo
+from pistomp_recovery.service import MAIN_APP, BootMode, CrashInfo
 from pistomp_recovery.ui.grid import COLS, ROWS, Grid
 from pistomp_recovery.ui.notes import notes_rows
 from pistomp_recovery.ui.screens import Screen
@@ -76,6 +76,7 @@ class RecoveryAppCore:
         self._lcd_needs_update: bool = True
         self._pending_lcd_clip: Box | None = None
         self._screen_stack: list[Screen] = []
+        self._setup: threading.Thread = threading.Thread(target=backends.data.prepare)
         self._main_menu: MenuScreen | None = None
         self._modified_packages: tuple[str, ...] = ()
 
@@ -102,14 +103,18 @@ class RecoveryAppCore:
     # -- lifecycle ----------------------------------------------------------
 
     def init(self) -> None:
-        self._backends.services.stop_main_app()
+        # systemd has stopped it already, unless we were launched by hand.
+        if self._crash_info.service_states.get(MAIN_APP) not in ("inactive", "failed"):
+            self._backends.services.stop_main_app()
         self._backends.display.init()
-        self._backends.input.start()
-        logger.info(
-            "Recovery app initialized (boot mode: %s)",
-            self._boot_mode.name,
-        )
+        self._show_first_screen()
+        self._flush_dirty()
+        logger.info("First screen up (boot mode: %s)", self._boot_mode.name)
 
+        self._backends.input.start()
+        self._setup.start()
+
+    def _show_first_screen(self) -> None:
         if self._boot_mode == BootMode.CRASH_RECOVERY:
 
             def _show_log() -> None:
@@ -164,6 +169,9 @@ class RecoveryAppCore:
 
     def cleanup(self) -> None:
         self._backends.input.stop()
+        # Killed mid-commit, git leaves an index.lock that blocks every later one.
+        if self._setup.is_alive():
+            self._setup.join()
         logger.info("Recovery app cleaned up")
 
     # -- screen stack -------------------------------------------------------
@@ -273,8 +281,8 @@ class RecoveryAppCore:
                 )
             ),
             Row(prefix="---", separator=True),
-            Row((Target("Reboot", services.reboot, confirm="Reboot now?"),)),
-            Row((Target("Power Off", services.power_off, confirm="Power off now?"),)),
+            Row((Target("Reboot", self._reboot, confirm="Reboot now?"),)),
+            Row((Target("Power Off", self._power_off, confirm="Power off now?"),)),
         ]
         return rows
 
@@ -398,7 +406,7 @@ class RecoveryAppCore:
 
     def _switch_audio_card(self, name: str) -> None:
         if self._backends.data.change_audio_card(name):
-            self._backends.services.reboot()
+            self._reboot()
         else:
             logger.warning("Audio card change to %s failed; staying on menu", name)
             rows: list[Row] = [
@@ -883,6 +891,22 @@ class RecoveryAppCore:
         self._push_menu(f"Restart {label} Failed", rows, back=True)
 
     # -- exit ---------------------------------------------------------------
+
+    def _show_leaving(self, title: str) -> None:
+        screen = self.current_screen()
+        if isinstance(screen, MenuScreen):
+            # Not set_progress(): a click must return to the menu if systemd refuses.
+            screen.open_notice(title)
+        self._mark_dirty(None)
+        self._flush_dirty()
+
+    def _reboot(self) -> None:
+        self._show_leaving("Rebooting...")
+        self._backends.services.reboot()
+
+    def _power_off(self) -> None:
+        self._show_leaving("Powering off...")
+        self._backends.services.power_off()
 
     def _resume_main_app(self) -> None:
         logger.info("Resuming main app")

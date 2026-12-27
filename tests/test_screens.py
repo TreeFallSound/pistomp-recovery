@@ -284,6 +284,17 @@ class TestAudioCardMenu:
         assert "\ndtoverlay=hifiberry-dacplusadc\n" in cfg
         assert "\ndtoverlay=iqaudio-codec\n" not in cfg
 
+    @pytest.mark.parametrize("label", ["Reboot", "Power Off"])
+    def test_leaving_can_be_dismissed_if_systemd_refuses(
+        self, harness: AppHarness, snapshot: Callable[..., None], label: str
+    ) -> None:
+        harness.select(label)
+        harness.inject(InputEvent.RIGHT, InputEvent.CLICK)
+        snapshot("leaving")
+        harness.inject(InputEvent.CLICK)
+        snapshot("dismissed")
+        assert label in harness.nav_labels()
+
     def test_reset_audio_to_hat_failure_shows_error(
         self, harness: AppHarness, device: DeviceFixture, snapshot: Callable[..., None]
     ) -> None:

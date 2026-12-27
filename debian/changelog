@@ -1,3 +1,26 @@
+pistomp-recovery (0.1.0-42~pre1) trixie; urgency=medium
+
+  * What's New shows what changed before you install an update, for one
+    package or all of them.
+  * Updates name each package as they download and install. You can cancel
+    a download, or the wait for another install.
+  * When an update fails, recovery says why and puts the old versions back.
+    A failed check for updates says so and offers Retry.
+  * Losing power during an update no longer blocks later ones: recovery
+    finishes the interrupted install first.
+  * Updates keep config files you edited, wait for other installs to
+    finish, and never remove a package.
+  * New packages are listed the first time you open Updates.
+  * Reset Packages, a new menu, finds packages whose files were changed and
+    reinstalls the one you pick. Choosing your current channel again also
+    reinstalls them.
+  * Reset to Checkpoint no longer covers packages. Factory Reset shows the
+    version each package would go back to.
+  * Recovery opens and exits faster, and says when it is rebooting or
+    powering off.
+
+ -- Cam Gorrie <sastraxi@gmail.com>  Sun, 27 Dec 2026 16:55:35 +0000
+
 pistomp-recovery (0.1.0-41) trixie; urgency=medium
 
   * When an update fails to download, recovery refreshes every package list

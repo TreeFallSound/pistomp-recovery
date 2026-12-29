@@ -25,11 +25,15 @@ CI also builds every PR; the `.deb` is the `deb` artifact of its run. Afterwards
 
 ## Releasing
 
-1. Add an entry to the top of `debian/changelog`, with `dch` or by hand. `0.1.0-42` goes to every pedal, and `0.1.0-42~pre1` only to testers. Write the bullets for the player.
+1. Add the version to `debian/changelog`. Each argument is one bullet; write them for the player.
+   ```bash
+   uv run --no-project tools/release.py revision --pre "What changed."   # 0.1.0-42~pre1, to testers
+   uv run --no-project tools/release.py revision "What changed."         # 0.1.0-42, to every pedal
+   ```
 2. Merge it to `main`. Once CI passes, its **Publish** job starts `pi-gen-pistomp`'s `packages` workflow, which builds the commit that added the version and publishes it.
 
 Merging without a new version releases nothing: it becomes a snapshot on `trixie-unstable`.
 
 If **Publish** fails, `pi-gen-pistomp`'s nightly run publishes instead. That run takes `main` as it is and does not look at CI here. The token **Publish** uses, and how to publish by hand, are in `pi-gen-pistomp/docs/source-repos.md`.
 
-There is no un-merging a release: apt never downgrades. Fix it with a newer version.
+There is no un-merging a release: apt never downgrades. Fix it with a newer version. To ship only the fix, without what is queued on `main`, follow `pi-gen-pistomp/docs/HOTFIX.md`.

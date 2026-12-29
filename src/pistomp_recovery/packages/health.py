@@ -22,10 +22,32 @@ def unit_states(names: list[str]) -> dict[str, tuple[str, str]]:
 
 
 def service_journal(name: str, lines: int = 10) -> str:
-    """Returns recent journal lines for a service."""
+    """Returns recent journal lines for a service, systemd's included."""
+    return _read_journal(name, ["-u", name], lines)
+
+
+# systemd's IDs for "Main process exited ..." and for the OOM killer (systemd/sd-messages.h).
+_UNIT_PROCESS_EXIT = "98e322203f7a4ed290d09fe03c09fe15"
+_UNIT_OUT_OF_MEMORY = "fe6faa94e7774663a0da52717891d8ef"
+
+
+def crash_journal(name: str, lines: int = 10) -> str:
+    """What the service itself last logged, and how its process ended.
+
+    After a crash loop, systemd's own notes about restarting fill the end of the
+    unit's journal. How the process ended stays: a kill leaves no other trace.
+    """
+    unit = f"{name}.service"
+    matches = [f"_SYSTEMD_UNIT={unit}"]
+    for message_id in (_UNIT_PROCESS_EXIT, _UNIT_OUT_OF_MEMORY):
+        matches += ["+", f"UNIT={unit}", f"MESSAGE_ID={message_id}"]
+    return _read_journal(name, matches, lines)
+
+
+def _read_journal(name: str, matches: list[str], lines: int) -> str:
     # sudo required: we run as `pistomp`, which cannot read /run/log/journal.
     result: subprocess.CompletedProcess[str] = subprocess.run(
-        ["sudo", "journalctl", "-u", name, "-n", str(lines), "--no-pager", "--output=cat"],
+        ["sudo", "journalctl", *matches, "-n", str(lines), "--no-pager", "--output=cat"],
         capture_output=True,
         text=True,
     )

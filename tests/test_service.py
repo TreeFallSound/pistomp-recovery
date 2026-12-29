@@ -6,7 +6,7 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Callable, Iterator
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -118,6 +118,24 @@ def test_service_crashed_activating_clean() -> None:
 # ---------------------------------------------------------------------------
 # diagnose_services
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def crash_journal() -> Iterator[MagicMock]:
+    """Empty unless a test fills it, so the crash screen falls back to the whole log."""
+    with patch("pistomp_recovery.service.crash_journal", return_value="") as journal:
+        yield journal
+
+
+def test_restart_notes_stay_out_of_the_short_log(crash_journal: MagicMock) -> None:
+    crash_journal.return_value = "x42-eq is missing"
+    with (
+        _units("failed", "exit-code"),
+        patch("pistomp_recovery.service.service_journal", return_value="... repeated too quickly"),
+    ):
+        info = diagnose_services(["mod-ala-pi-stomp"])
+    assert info.crash_log == "x42-eq is missing"
+    assert info.crash_log_full == "... repeated too quickly"
 
 
 def test_diagnose_services_picks_first_failed() -> None:

@@ -1,9 +1,9 @@
 """Write debian/changelog, the only version source. Merging a new version to main releases it.
 
-    uv run --no-project tools/release.py cut "Note." ...        # 41 or 42~pre2 -> 42
-    uv run --no-project tools/release.py cut --pre "Note." ...  # 41 -> 42~pre1 -> 42~pre2
-    uv run --no-project tools/release.py port <ref>             # bring a hotfix's entries to main
-    uv run --no-project tools/release.py check                  # CI: newest entry first
+    uv run --no-project tools/release.py revision "Note." ...        # 41 or 42~pre2 -> 42
+    uv run --no-project tools/release.py revision --pre "Note." ...  # 41 -> 42~pre1 -> 42~pre2
+    uv run --no-project tools/release.py port <ref>                  # copy a hotfix's entries
+    uv run --no-project tools/release.py check                       # CI: newest entry first
 
 pi-gen-pistomp/docs/HOTFIX.md says when to use `port`.
 """
@@ -82,11 +82,11 @@ def _add(new: str, notes: list[str]) -> str:
     return new
 
 
-def cut(notes: list[str], pre: bool) -> str:
+def revision(notes: list[str], pre: bool) -> str:
     top = _header(split(CHANGELOG.read_text())[0])
-    revision = int(top["revision"]) + (0 if top["pre"] else 1)
+    number = int(top["revision"]) + (0 if top["pre"] else 1)
     suffix = f"~pre{int(top['pre'] or 0) + 1}" if pre else ""
-    return _add(f"{top['upstream']}-{revision}{suffix}", notes)
+    return _add(f"{top['upstream']}-{number}{suffix}", notes)
 
 
 def port(ref: str) -> tuple[list[str], bool]:
@@ -116,9 +116,9 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    p_cut = sub.add_parser("cut", help="release main")
-    p_cut.add_argument("--pre", action="store_true", help="to testers only")
-    p_cut.add_argument("notes", nargs="+")
+    p_rev = sub.add_parser("revision", help="add the next version")
+    p_rev.add_argument("--pre", action="store_true", help="to testers only")
+    p_rev.add_argument("notes", nargs="+")
     sub.add_parser("port", help="copy a published hotfix's entries").add_argument("ref")
     sub.add_parser("check", help="fail unless entries run newest to oldest")
     args = parser.parse_args()
@@ -136,7 +136,7 @@ def main() -> int:
                 print(f"{versions[0]} is now the top entry. Merge only once it is published, "
                       f"or main ships as {versions[0]}.")
         else:
-            print(f"debian/changelog: {cut(args.notes, args.pre)}")
+            print(f"debian/changelog: {revision(args.notes, args.pre)}")
     except ReleaseError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

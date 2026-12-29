@@ -27,8 +27,8 @@ CI also builds every PR; the `.deb` is the `deb` artifact of its run. Afterwards
 
 1. Add the version to `debian/changelog`. Each argument is one bullet; write them for the player.
    ```bash
-   uv run --no-project tools/release.py cut --pre "What changed."   # 0.1.0-42~pre1, to testers
-   uv run --no-project tools/release.py cut "What changed."         # 0.1.0-42, to every pedal
+   uv run --no-project tools/release.py revision --pre "What changed."   # 0.1.0-42~pre1, to testers
+   uv run --no-project tools/release.py revision "What changed."         # 0.1.0-42, to every pedal
    ```
 2. Merge it to `main`. Once CI passes, its **Publish** job starts `pi-gen-pistomp`'s `packages` workflow, which builds the commit that added the version and publishes it.
 

@@ -41,6 +41,9 @@ jobs:
       - name: Run pyright
         run: uv run pyright
 
+      - name: debian/changelog runs newest to oldest
+        run: uv run tools/release.py check
+
   package:
     name: Build the .deb
     runs-on: ubuntu-24.04-arm

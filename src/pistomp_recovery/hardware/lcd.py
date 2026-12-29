@@ -57,10 +57,19 @@ _INIT: tuple[tuple[int, bytes], ...] = (
     (0xB6, b"\x08\x82\x27"),  # Display function control
     (0xF2, b"\x00"),  # 3-gamma off
     (0x26, b"\x01"),  # Gamma curve
-    (0xE0, b"\x0f\x31\x2b\x0c\x0e\x08\x4e\xf1\x37\x07\x10\x03\x0e\x09\x00"),
-    (0xE1, b"\x00\x0e\x14\x03\x11\x07\x31\xc1\x48\x08\x0f\x0c\x31\x36\x0f"),
     (0x11, b""),  # Sleep out
     (0x29, b""),  # Display on
+)
+
+# Gamma 2.0 on both boards' panels, matched by eye.
+# The same bytes are LCD_GAMMA in pi-stomp and in lcd-splash.c.
+_GAMMA_V2: tuple[tuple[int, bytes], ...] = (
+    (0xE0, bytes.fromhex("0f312b0c0e0844f12d0710030e0900")),
+    (0xE1, bytes.fromhex("000e140311073bc152080f0c31360f")),
+)
+_GAMMA_V3: tuple[tuple[int, bytes], ...] = (
+    (0xE0, bytes.fromhex("0f312b0c0e0850f1390710030e0900")),
+    (0xE1, bytes.fromhex("000e140311072fc146080f0c31360f")),
 )
 
 
@@ -116,7 +125,7 @@ class LcdSpi:
             chip.write(RESET_PIN, 1)
             time.sleep(0.05)
         self._command(_MADCTL, bytes([self._madctl_for(self._flip)]))
-        for command, data in _INIT:
+        for command, data in _INIT + (_GAMMA_V2 if is_v2(self._paths) else _GAMMA_V3):
             self._command(command, data)
         if needs_reset:
             self._create_stamp()

@@ -10,6 +10,7 @@ We differ on purpose in one way: we call `lgpio` and `spidev` directly, as `lcd-
 | Nav switch | GPIO 1 | ADC channel 4 |
 | Tweak | knobs, on the ADC channels in `default_config.yml` | encoder, GPIO 12 and 25 |
 | LCD orientation (MADCTL) | `0x28` | `0xE8` |
+| LCD gamma tables | `_GAMMA_V2` | `_GAMMA_V3` |
 
 `is_v2()` reads `hardware.version` from `default_config.yml`, and assumes v3 if it can't. The MCP3008 ADC is on SPI bus 0, CE1. The LCD is on CE0, so a wrong chip select talks to the display.
 

@@ -89,7 +89,7 @@ def screen_text(grid: Grid) -> str:
     return " ".join(" ".join(inside).split())
 
 
-def _rgb565_to_image(data: bytes, size: tuple[int, int]) -> Image.Image:
+def rgb565_to_image(data: bytes, size: tuple[int, int]) -> Image.Image:
     px = np.frombuffer(data, dtype=">u2").astype(np.uint16).reshape(size[1], size[0])
     r, g, b = px >> 11, (px >> 5) & 0x3F, px & 0x1F
     rgb = np.stack((r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2), axis=2)
@@ -118,7 +118,7 @@ class FakeDisplayBackend:
     def update(self, rects: list[Box] | None = None) -> None:
         self.rects.append(rects)
         for box in rects if rects is not None else [Box(0, 0, COLS, ROWS)]:
-            tile = _rgb565_to_image(rasterise(self._grid, box), (box.w * CELL_W, box.h * CELL_H))
+            tile = rgb565_to_image(rasterise(self._grid, box), (box.w * CELL_W, box.h * CELL_H))
             self._panel.paste(tile, (box.x * CELL_W, box.y * CELL_H))
         self.frames.append(self._panel.copy())
 

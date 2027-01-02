@@ -42,6 +42,7 @@ from pistomp_recovery.hardware.switch import AdcSwitch, GpioSwitch, Switch
 from pistomp_recovery.hardware.tweak_pot import TweakInput, TweakPot
 from pistomp_recovery.hardware.version import is_v2, tweak_adc_channels
 from pistomp_recovery.items import Item, PackageUpdate
+from pistomp_recovery.lcd_capture import LcdCapture
 from pistomp_recovery.packages import channel
 from pistomp_recovery.packages.apt_progress import Step
 from pistomp_recovery.packages.changelog import PackageNotes, releases_between
@@ -144,12 +145,13 @@ def _restart_services(packages: list[str], progress: ProgressCallback) -> bool:
 class LcdDisplayBackend(DisplayBackend):
     """SPI LCD driven from a cell grid."""
 
-    def __init__(self, lcd: LcdSpi | None = None) -> None:
+    def __init__(self, lcd: LcdSpi | None = None, paths: DevicePaths = DEVICE) -> None:
         # Recovery's flip convention is inverted from pi-stomp's:
         #   flip=True  → 0xE8 (v3/Tre orientation, mirrors both axes)
         #   flip=False → 0x28 (v2/Core orientation, no mirror)
         # Detect v2 so the panel isn't upside-down on pi-Stomp Core.
         self._lcd: LcdSpi = lcd or LcdSpi(flip=not LcdSpi.is_v2())
+        self._capture: LcdCapture = LcdCapture(paths.lcd_capture_socket)
         self._grid: Grid = Grid()
         self._initialized: bool = False
 
@@ -160,6 +162,7 @@ class LcdDisplayBackend(DisplayBackend):
     def init(self) -> None:
         self._grid.clear()
         self._lcd.init()
+        self._capture.start()
         self._initialized = True
 
     def cleanup(self) -> None:
@@ -169,6 +172,7 @@ class LcdDisplayBackend(DisplayBackend):
 
     def update(self, rects: list[Box] | None = None) -> None:
         self._lcd.update(self._grid, rects)
+        self._capture.show(self._grid)
 
     def transfer_ms(self, rect: Box | None = None) -> float:
         return self._lcd.transfer_ms(rect)
@@ -732,7 +736,7 @@ def make_real_backends(
 ) -> AppBackends:
     manager = detect_package_manager(paths)
     return AppBackends(
-        display=display or LcdDisplayBackend(),
+        display=display or LcdDisplayBackend(paths=paths),
         input=input or GpioInputBackend(),
         data=RealDataBackend(manager, paths),
         services=RealServiceBackend(),

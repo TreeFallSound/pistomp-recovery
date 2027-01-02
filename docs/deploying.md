@@ -24,6 +24,7 @@ It runs with `--delete`: files edited on the device are lost. The next upgrade o
 sudo systemctl start pistomp-recovery      # recovery takes the LCD
 sudo systemctl start mod-ala-pi-stomp      # give it back to pi-Stomp
 sudo journalctl -u pistomp-recovery -f     # live logs
+ps-record-lcd --still -o /tmp/lcd.png      # screenshot of the LCD; without --still, a video
 ```
 
 To see the crash screen without a crash, stop the service and run recovery by hand:

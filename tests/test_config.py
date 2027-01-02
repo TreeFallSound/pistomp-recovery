@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from pistomp_recovery.config import make_config_facet
 from pistomp_recovery.file_facet import FileFacet, TrackedFile
+from tests.conftest import DeviceFixture
 
 
 @pytest.fixture
@@ -118,6 +120,24 @@ class TestStampAndRollback:
         config_facet.rollback("settings.yml", "factory")
 
         assert not (source / "settings.yml").exists()
+
+
+def test_a_config_file_added_later_follows_the_checkpoint(device: DeviceFixture) -> None:
+    added = device.paths.config_dir / "device.yml"
+    make_config_facet(device.paths).init()
+    added.write_text("good")
+    make_config_facet(device.paths).stamp()
+
+    added.write_text("bad")
+    make_config_facet(device.paths).rollback_all("stamp")
+    assert added.read_text() == "good"
+
+    added.unlink()
+    make_config_facet(device.paths).rollback_all("stamp")
+    assert added.read_text() == "good"
+
+    make_config_facet(device.paths).rollback_all("factory")
+    assert not added.exists()
 
 
 def git_branch_exists(repo: Path, branch: str) -> bool:

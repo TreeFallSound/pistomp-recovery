@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import select
 import socket
 import threading
 import time
@@ -84,7 +85,5 @@ class LcdCapture:
 
 
 def _hung_up(recorder: socket.socket) -> bool:
-    try:
-        return recorder.recv(1, socket.MSG_DONTWAIT) == b""
-    except BlockingIOError:
-        return False
+    """The recorder never writes to us, so there is only something to read at the end."""
+    return bool(select.select([recorder], [], [], 0)[0])

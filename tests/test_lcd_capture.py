@@ -78,6 +78,20 @@ def test_recorder_gets_the_screen_then_each_change(paths: DevicePaths) -> None:
         first = second
 
 
+def test_recording_outlasts_a_still_screen(
+    paths: DevicePaths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lcd_capture, "_TIMEOUT_S", 0.1)
+    display = LcdDisplayBackend(MagicMock(), paths)
+    display.init()
+    _show(display, "one")
+    with _listen(paths) as server, server.accept()[0] as conn:
+        _frame(conn)
+        threading.Event().wait(0.5)
+        second = _show(display, "two")
+        assert _frame(conn) == second
+
+
 def test_stuck_recorder_does_not_hold_up_the_screen(paths: DevicePaths) -> None:
     lcd = MagicMock()
     display = LcdDisplayBackend(lcd, paths)

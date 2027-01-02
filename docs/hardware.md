@@ -22,6 +22,8 @@ An ILI9341 driven in landscape, at 80 MHz, with D/C on GPIO 6 and reset on GPIO 
 - **`flip` means the opposite of pi-stomp's `LcdIli9341.flip`.** Here `True` mirrors both axes.
 - **`cleanup()` frees CS and D/C but not reset.** `lcd-splash` can't draw while we hold the first two. Reset, if we claimed it, would float low on v2.
 
+`ps-record-lcd`, from pi-stomp, can record our screen too: `lcd_capture.py` sends it the frames. It runs on its own thread, and the main loop only hands it a copy of the grid, so no fault in it reaches the menu. It sends what we drew, not what the panel shows, so it can't reveal a fault in the panel.
+
 ## Claiming pins
 
 pi-Stomp may still hold its GPIO lines when we start, so every claim retries for ten seconds. Without the panel we exit. Without an input pin we log it and carry on, which looks like a menu that ignores the knob.

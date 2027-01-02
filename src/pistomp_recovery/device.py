@@ -54,6 +54,11 @@ class DevicePaths:
     def init_stamp(self) -> Path:
         return self._p(INIT_STAMP)
 
+    @property
+    def lcd_capture_socket(self) -> Path:
+        """``SOCKET_PATH`` in pi-stomp's ``util/record_lcd.py``."""
+        return self._p("/tmp/pistomp-lcd.sock")
+
     # system / boot
     @property
     def boot_firmware_dir(self) -> Path:

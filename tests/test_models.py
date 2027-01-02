@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 from pistomp_recovery.items import Action, Item, Row, Target
 from pistomp_recovery.util import human_time
@@ -40,9 +41,9 @@ class TestHumanTime:
 
     def test_weeks_ago_same_year(self) -> None:
         ts: datetime = datetime(2026, 5, 20, tzinfo=timezone.utc)
-        result: str = human_time(ts)
-        assert "May" in result
-        assert "2026" not in result
+        with mock.patch("pistomp_recovery.util.datetime") as clock:
+            clock.now.return_value = datetime(2026, 7, 1, tzinfo=timezone.utc)
+            assert human_time(ts) == "May 20"
 
     def test_weeks_ago_different_year(self) -> None:
         ts: datetime = datetime(2024, 12, 25, tzinfo=timezone.utc)

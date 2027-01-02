@@ -664,13 +664,13 @@ class TestCrashAndLogView:
         self, crash: AppHarness, snapshot: Callable[..., None]
     ) -> None:
         crash.inject()
-        assert "ERROR:root:Failed to load pedalboard:\n" in crash.text()
+        assert "ERROR:root:Failed to load pedalboard: │\n" in crash.text()
         snapshot("selected")
         crash.inject(InputEvent.TWEAK1_RIGHT)
-        assert ":root:Failed to load pedalboard: Beths\n" in crash.text()
+        assert ":root:Failed to load pedalboard: Beths│\n" in crash.text()
         snapshot("scrolled")
         crash.inject(InputEvent.TWEAK1_LEFT)
-        assert "ERROR:root:Failed to load pedalboard:\n" in crash.text()
+        assert "ERROR:root:Failed to load pedalboard: │\n" in crash.text()
         snapshot("back")
 
     def test_crash_click_opens_log_view_and_back(

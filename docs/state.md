@@ -6,7 +6,7 @@ A **facet** is one kind of state that can be rolled back. Each implements the `F
 | --- | --- | --- | --- | --- |
 | `pedalboards` | Pedalboards | `~/data/.pedalboards` | last commit that touched the board | `pistomp.factory-ref` |
 | `plugins` | Plugins | PatchStorage bundles in `~/data/.lv2` | `plugins.stamp`, a list of names | `lv2plugins.tar.gz`, downloaded |
-| `config` | Config | `default_config.yml`, `settings.yml` | `config.git`, `HEAD` | `config.git`, `factory` branch |
+| `config` | Config | every `.yml` in `~/data/config` | `config.git`, `HEAD` | `config.git`, `factory` branch |
 | `boot` | Config | `config.txt`, `cmdline.txt`, `pistomp.conf`, `/etc/default/jack`, `asound.state` | `system.git`, `HEAD` | `system.git`, `factory` branch |
 | `packages` | System | Every package in our apt repo | none | `/etc/pistomp/factory-packages.list` |
 

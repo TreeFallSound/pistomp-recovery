@@ -23,8 +23,12 @@ from pistomp_recovery.service import (
 
 
 @pytest.fixture(autouse=True)
-def no_journal_triggers() -> Iterator[None]:
-    with patch("pistomp_recovery.service.first_onfailure_unit", return_value=None):
+def quiet_journal() -> Iterator[None]:
+    """Nothing but what a test makes ``service_journal`` return."""
+    with (
+        patch("pistomp_recovery.service.first_onfailure_unit", return_value=None),
+        patch("pistomp_recovery.service.crash_journal", return_value=""),
+    ):
         yield
 
 

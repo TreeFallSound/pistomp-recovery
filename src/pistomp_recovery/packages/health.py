@@ -22,10 +22,38 @@ def unit_states(names: list[str]) -> dict[str, tuple[str, str]]:
 
 
 def service_journal(name: str, lines: int = 10) -> str:
-    """Returns recent journal lines for a service."""
+    """Returns recent journal lines for a service, systemd's included."""
+    return _read_journal(name, ["-u", name], lines)
+
+
+# systemd's IDs for "Main process exited ..." and "Failed with result ..." (systemd/sd-messages.h).
+_UNIT_PROCESS_EXIT = "98e322203f7a4ed290d09fe03c09fe15"
+_UNIT_FAILURE_RESULT = "d9b373ed55a64feb8242e02dbe79a49c"
+
+
+def crash_journal(name: str, lines: int = 10) -> str:
+    """What the service itself logged in the run that last failed, and how it ended.
+
+    After a crash loop, systemd's own notes about restarting fill the end of the
+    unit's journal. How it ended stays: a kill or a timeout leaves no other trace.
+    """
+    unit = f"{name}.service"
+    # Not `journalctl -I`: Restart= may already have begun a newer run.
+    failure = [f"UNIT={unit}", f"MESSAGE_ID={_UNIT_FAILURE_RESULT}"]
+    run = _read_journal(name, [*failure, "--output-fields=INVOCATION_ID"], 1)
+    if not run:
+        return ""
+    matches = [f"_SYSTEMD_INVOCATION_ID={run}"]
+    for message_id in (_UNIT_PROCESS_EXIT, _UNIT_FAILURE_RESULT):
+        matches += ["+", f"INVOCATION_ID={run}", f"MESSAGE_ID={message_id}"]
+    # The unit's name would push the reason off the crash screen.
+    return _read_journal(name, matches, lines).replace(f"{unit}: ", "")
+
+
+def _read_journal(name: str, matches: list[str], lines: int) -> str:
     # sudo required: we run as `pistomp`, which cannot read /run/log/journal.
     result: subprocess.CompletedProcess[str] = subprocess.run(
-        ["sudo", "journalctl", "-u", name, "-n", str(lines), "--no-pager", "--output=cat"],
+        ["sudo", "journalctl", *matches, "-n", str(lines), "--no-pager", "--output=cat"],
         capture_output=True,
         text=True,
     )

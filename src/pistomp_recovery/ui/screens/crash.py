@@ -19,7 +19,7 @@ NO_LOG_MESSAGE: str = "(no log available)"
 class CrashScreen(MenuScreen):
     """Crash recovery: failed-service summary, log textarea, and actions.
 
-    The log textarea shows the last 6 log lines and highlights yellow when
+    The log textarea shows the last 6 log lines, in a yellow frame when
     selected. Tweak1 scrolls it horizontally. Clicking opens the fullscreen
     log view.
     """
@@ -148,8 +148,15 @@ class CrashScreen(MenuScreen):
         top = self._content_top()
         if y + h <= top or y >= self._grid.rows:
             return Box(0, 0, 0, 0)
+        if r == self._textarea_row_index():
+            return self._textarea_frame(y)
         y = max(top, y)
         return Box(0, y, COLS, h)
+
+    @staticmethod
+    def _textarea_frame(y: int) -> Box:
+        """Drawn over the separators and the margins, so it hides no log text."""
+        return Box(0, y - 1, COLS, _TEXTAREA_LINES + 2)
 
     def _content_rect(self) -> Box:
         top = self._content_top()
@@ -170,7 +177,7 @@ class CrashScreen(MenuScreen):
 
             row_selected: bool = sel_pos[0] == r
             if r == textarea_idx and self._log_lines:
-                self._draw_textarea(canvas, y, row_selected)
+                self._draw_textarea(canvas, y)
                 continue
 
             if row_selected and not row.targets:
@@ -195,9 +202,11 @@ class CrashScreen(MenuScreen):
                 rw: int = len(row.right)
                 canvas.text(Box(COLS - 1 - rw, y, rw, 1), row.right, row.right_color, h="right")
 
-    def _draw_textarea(self, canvas: Canvas, y: int, selected: bool) -> None:
-        fg: ColorName = "warning" if selected else "text"
+        if textarea_idx is not None and sel_pos[0] == textarea_idx:
+            canvas.frame(self._textarea_frame(self._row_visual_y(textarea_idx)), "warning")
+
+    def _draw_textarea(self, canvas: Canvas, y: int) -> None:
         visible: int = COLS - 2
         for i, line in enumerate(self._log_lines):
             text = line[self._hscroll : self._hscroll + visible]
-            canvas.text(Box(1, y + i, visible, 1), text, fg)
+            canvas.text(Box(1, y + i, visible, 1), text)

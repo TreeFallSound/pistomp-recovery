@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pistomp_recovery.constants import pistomp_services
 from pistomp_recovery.packages.health import (
+    crash_journal,
     first_onfailure_unit,
     service_journal,
     unit_states,
@@ -54,9 +55,15 @@ def diagnose_crash() -> CrashInfo:
     first = first_onfailure_unit(chain)
     if first is None or first == info.failed_service:
         return info
-    log = service_journal(first, lines=100)
+    crash_log, crash_log_full = _crash_logs(first)
     return replace(info, boot_mode=BootMode.CRASH_RECOVERY, failed_service=first,
-                   crash_log=log, crash_log_full=log)
+                   crash_log=crash_log, crash_log_full=crash_log_full)
+
+
+def _crash_logs(service: str) -> tuple[str, str]:
+    """The log for the few lines on the crash screen, and the whole log."""
+    full = service_journal(service, lines=100)
+    return crash_journal(service) or full, full
 
 
 def _service_crashed(state: str, result: str) -> bool:
@@ -92,12 +99,7 @@ def diagnose_services(services: list[str]) -> CrashInfo:
     crash_log: str = ""
     crash_log_full: str = ""
     if failed_service:
-        # Fetch enough lines that the textarea's last-6 slice catches the
-        # actual traceback even when a restart loop has filled the journal
-        # with systemd's own Starting/Started lines above it.
-        log = service_journal(failed_service, lines=100)
-        crash_log = log
-        crash_log_full = log
+        crash_log, crash_log_full = _crash_logs(failed_service)
 
     boot_mode = BootMode.CRASH_RECOVERY if failed_service else BootMode.USER_RECOVERY
     return CrashInfo(

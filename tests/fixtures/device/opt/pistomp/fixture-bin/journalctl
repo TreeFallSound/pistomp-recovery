@@ -1,13 +1,30 @@
-#!/bin/sh
-# Fixture journalctl: serves captured journal output per unit.
-base="$(dirname "$0")/../fixture-apt/journal"
-unit=""
-prev=""
-for a in "$@"; do
-  case "$a" in *.service) unit="${a%.service}" ;; esac
-  [ "$prev" = "-u" ] && unit="$a"
-  prev="$a"
-done
-if [ -f "$base/$unit.log" ]; then cat "$base/$unit.log"; exit 0; fi
-if [ -f "$base/_boot.log" ]; then cat "$base/_boot.log"; exit 0; fi
-exit 1
+#!/usr/bin/env python3
+"""Fixture journalctl: applies -u, FIELD=value matches, "+", -n and --output-fields to journal entries."""
+
+import json
+import sys
+from pathlib import Path
+
+matches = [{}]
+lines = None
+output = "MESSAGE"
+args = iter(sys.argv[1:])
+for arg in args:
+    if arg == "-u":
+        unit = next(args).removesuffix(".service") + ".service"
+        matches += [{"_SYSTEMD_UNIT": unit}, {"UNIT": unit}]
+    elif arg == "-n":
+        lines = int(next(args))
+    elif arg == "+":
+        matches.append({})
+    elif arg.startswith("--output-fields="):
+        output = arg.split("=", 1)[1]
+    elif not arg.startswith("-") and "=" in arg:
+        field, value = arg.split("=", 1)
+        matches[-1][field] = value
+matches = [m for m in matches if m]
+
+journal = Path(__file__).parent.parent / "fixture-apt" / "journal.jsonl"
+entries = map(json.loads, journal.read_text().splitlines()) if journal.exists() else ()
+found = [e[output] for e in entries if any(m.items() <= e.items() for m in matches)]
+print("\n".join(found[-lines:] if lines else found))

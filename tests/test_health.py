@@ -9,7 +9,6 @@ from unittest.mock import patch
 import pytest
 
 from pistomp_recovery.packages.health import (
-    crash_journal,
     first_onfailure_unit,
     service_journal,
     unit_states,
@@ -73,17 +72,6 @@ def test_service_journal_passes_line_count(lines: int) -> None:
 
     argv: list[Any] = mock_run.call_args.args[0]
     assert str(lines) in argv
-
-
-def test_crash_journal_asks_for_the_services_own_lines_and_its_exit() -> None:
-    with patch("subprocess.run", return_value=_completed(stdout="boom\n")) as mock_run:
-        assert crash_journal("jack") == "boom"
-    argv: list[str] = mock_run.call_args.args[0]
-    assert argv[:3] == ["sudo", "journalctl", "_SYSTEMD_UNIT=jack.service"]
-    assert "-u" not in argv
-    alternatives = " ".join(argv).split(" + ")[1:]
-    assert len(alternatives) == 2
-    assert all(a.startswith("UNIT=jack.service MESSAGE_ID=") for a in alternatives)
 
 
 # psdev, mod-host killed while mod-ui was still in its ExecStartPost wait.

@@ -10,6 +10,7 @@ on PATH, so nothing touches the host or network.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import stat
@@ -44,6 +45,7 @@ _TESTS_DIR = Path(__file__).parent
 _SNAPSHOT_DIR = _TESTS_DIR / "snapshots"
 _FIXTURE_DEVICE = _TESTS_DIR / "fixtures" / "device"
 _FIXTURE_UNSTABLE = _TESTS_DIR / "fixtures" / "unstable"
+_FIXTURE_JOURNALS = _TESTS_DIR / "fixtures" / "journals"
 
 _PI_MODULES: list[str] = [
     "alsaaudio",
@@ -236,14 +238,16 @@ class DeviceFixture:
         self.write(f"/opt/pistomp/fixture-state/{package}.verify", f"??5??????   {path}\n")
 
     def set_journal(self, unit: str, lines: list[str]) -> None:
-        journal = self.path("/opt/pistomp/fixture-apt/journal")
-        journal.mkdir(parents=True, exist_ok=True)
-        (journal / f"{unit}.log").write_text("\n".join(lines) + "\n")
+        """Have ``unit`` itself log ``lines``."""
+        entries = [{"_SYSTEMD_UNIT": f"{unit}.service", "MESSAGE": line} for line in lines]
+        self._write_journal("".join(json.dumps(entry) + "\n" for entry in entries))
 
-    def set_onfailure(self, unit: str, log: list[str]) -> None:
-        journal = self.path("/opt/pistomp/fixture-apt/journal")
-        journal.mkdir(parents=True, exist_ok=True)
-        (journal / "_boot.log").write_text("\n".join(log) + "\n")
+    def replay_journal(self, name: str) -> None:
+        """Use a journal captured from a pedal with ``journalctl -o json``."""
+        self._write_journal((_FIXTURE_JOURNALS / f"{name}.jsonl").read_text())
+
+    def _write_journal(self, text: str) -> None:
+        self.write("/opt/pistomp/fixture-apt/journal.jsonl", text)
 
     def follow_unstable(self) -> None:
         """Move the pedal from Stable to Unstable: sources and indexes, not packages."""

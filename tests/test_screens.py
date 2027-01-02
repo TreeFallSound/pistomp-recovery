@@ -60,10 +60,14 @@ def _crash_harness(
     else:
         device.set_service(failed_unit, "activating", "exit-code")
         device.set_journal(failed_unit, [f"{failed_unit}: jack backend gone"])
+    return _open_crash_screen(device, display or FakeDisplayBackend(), inp or FakeInputBackend())
+
+
+def _open_crash_screen(
+    device: DeviceFixture, display: FakeDisplayBackend, inp: FakeInputBackend
+) -> tuple[AppHarness, RecoveryAppCore]:
     crash_info = diagnose_crash()
     assert crash_info.boot_mode == BootMode.CRASH_RECOVERY, crash_info
-    display = display or FakeDisplayBackend()
-    inp = inp or FakeInputBackend()
     backends = make_real_backends(device.paths, display=display, input=inp)
     app = RecoveryAppCore(backends, crash_info, device.paths)
     app.init()
@@ -701,6 +705,38 @@ class TestCrashAndLogView:
         snapshot("header")
         crash.inject(InputEvent.CLICK)
         assert isinstance(crash.app.current_screen(), CrashScreen)
+
+    @pytest.mark.parametrize(
+        ("journal", "result", "reason", "noise"),
+        [
+            ("crash-loop", "exit-code", "x42-eq is missing from", "Triggering OnFailure"),
+            ("timeout-after-crash", "timeout", "Failed with result 'timeout'.", "x42-eq"),
+        ],
+        ids=["crash-loop", "timeout-after-crash"],
+    )
+    def test_crash_screen_shows_only_why_it_failed(
+        self,
+        device: DeviceFixture,
+        fake_display: FakeDisplayBackend,
+        fake_input: FakeInputBackend,
+        snapshot: Callable[..., None],
+        journal: str,
+        result: str,
+        reason: str,
+        noise: str,
+    ) -> None:
+        device.set_service("mod-ala-pi-stomp", "failed", result)
+        device.replay_journal(journal)
+        harness, app = _open_crash_screen(device, fake_display, fake_input)
+        assert reason in harness.text()
+        assert noise not in harness.text()
+        snapshot("crash")
+        harness.inject(InputEvent.CLICK)
+        harness.inject()
+        screen = app.current_screen()
+        assert isinstance(screen, LogViewScreen)
+        assert any(noise in line for line in screen._lines)
+        app.cleanup()
 
     def test_crash_without_log_says_so(self, device: DeviceFixture) -> None:
         device.set_service("jack", "failed", "exit-code")
